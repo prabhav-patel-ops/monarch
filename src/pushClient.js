@@ -108,7 +108,7 @@ export function useBackgroundPush(reminders, canSync = true) {
       }
       const tested=await receipt();
       const verified=!!server.lastTestAcceptedAt&&tested>=server.lastTestAcceptedAt-10000;
-      update({active:true,verified,available:true,status:verified?"Yes — test received":"Connected — test required",scheduleCount:server.scheduleCount});
+      update({active:true,verified,available:true,status:server.testDueAt?"Test scheduled — close app":verified?"Yes — test received":"Connected — test required",scheduleCount:server.scheduleCount});
     }catch(error){
       const setup=context.current!==null;
       update({...initial,available:setup,status:error.status===404?"No — enroll again":"No — "+error.message});
@@ -159,11 +159,12 @@ export function useBackgroundPush(reminders, canSync = true) {
     if(busy||!status.active)return;
     setBusy(true);
     try{
-      await request("/test",{token:tokenRead(),body:{}});
-      // Provider acceptance is not proof of delivery. The worker records a
-      // receipt only after showNotification completes successfully.
-      setStatus(s=>({...s,status:"Test accepted — look for the alert"}));
-      setTimeout(()=>{void refresh();},3000);
+      const result=await request("/test",{token:tokenRead(),body:{}});
+      if(!result.scheduled)throw new Error("Test was not scheduled");
+      // The server cron sends the test after at least 45 seconds. The device
+      // can be closed during that interval. A worker receipt is required.
+      setStatus(s=>({...s,status:"Test scheduled — close app now"}));
+      setTimeout(()=>{void refresh();},110000);
     }catch(error){setStatus(s=>({...s,status:"Test failed — "+error.message}));}
     finally{setBusy(false);}
   };

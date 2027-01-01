@@ -81,9 +81,16 @@ await tick(env,now.getTime(),async()=>{sends++;return 201;});
 assert.equal(sends,1,"one cron slot must not be sent twice");
 const realFetch=globalThis.fetch; let testsSent=0;
 try {
-  globalThis.fetch=async()=>{testsSent++;return {status:201};};
-  assert.equal((await call("/test",{method:"POST",body:{}})).status,200);
+  globalThis.fetch=async()=>{throw new Error("test must not send from an open page");};
+  const response=await call("/test",{method:"POST",body:{}});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).scheduled,true);
   assert.equal((await call("/test",{method:"POST",body:{}})).status,429);
+  assert.equal((await (await call("/status")).json()).lastTestAcceptedAt,null);
+  // Simulate reaching the due time, not actual network or sleep.
+  db.prepare("UPDATE devices SET test_due_at=?").run(Date.now()-1);
+  await tick(env,Date.now(),async (_device,_key,_sub,kind)=>{assert.equal(kind,"test");testsSent++;return 201;});
+  await tick(env,Date.now(),async()=>{testsSent++;return 201;});
   assert.equal(testsSent,1);
   assert.ok((await (await call("/status")).json()).lastTestAcceptedAt>0);
 } finally { globalThis.fetch=realFetch; }

@@ -62,7 +62,8 @@ async function deviceHash(request) {
 const find = (env, hash) => env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(hash).first();
 const drop = (env, hash) => env.DB.prepare("DELETE FROM devices WHERE device_hash = ?").bind(hash).run();
 const state = async (device) => ({ active: !!device, scheduleCount: device ? JSON.parse(device.schedules).length : 0,
-  endpointHash: device ? await sha(device.endpoint) : null, lastTestAcceptedAt: device?.last_test || null });
+  endpointHash: device ? await sha(device.endpoint) : null, lastTestAcceptedAt: device?.last_test || null,
+  testDueAt: device?.test_due_at || null });
 export async function handler(request, env) {
   const origin = request.headers.get("origin");
   if (origin !== env.APP_ORIGIN) return fail("Origin not allowed", 403);
@@ -133,19 +134,13 @@ export async function handler(request, env) {
       return json(await state(await find(env,hash)),200,origin);
     }
     if (path === "/test") {
-      const now = Date.now();
-      // Separate atomic cooldown prevents repeated test alerts, regardless of IP.
-      const claimed = await env.DB.prepare("UPDATE devices SET last_attempt=? WHERE device_hash=? AND last_attempt<?")
-        .bind(now,hash,now-60000).run();
-      if (!claimed.meta.changes) return fail("Wait one minute before testing again",429,origin);
-      let code = 0;
-      try { code = await sendPush(device,jwk,env.VAPID_SUBJECT,"test"); } catch { /* Do not log capability URLs/keys. */ }
-      if (code === 404 || code === 410) await drop(env,hash);
-      if (code < 200 || code >= 300) {
-        return fail("Push provider did not accept test",502,origin);
-      }
-      await env.DB.prepare("UPDATE devices SET last_test=? WHERE device_hash=?").bind(now,hash).run();
-      return json({ accepted:true, acceptedAt:now },200,origin);
+      const now = Date.now(), due = now + 45000;
+      // The test is sent by the Cron (not by this open page), after the user
+      // has time to close their app. Atomic cooldown and pending test limit.
+      const claimed = await env.DB.prepare("UPDATE devices SET last_attempt=?,test_due_at=? WHERE device_hash=? AND last_attempt<? AND test_due_at=0")
+        .bind(now,due,hash,now-60000).run();
+      if (!claimed.meta.changes) return fail("A test is already pending or was requested recently",429,origin);
+      return json({ scheduled:true, earliestAt:due },200,origin);
     }
   } catch { return fail("Reminder server unavailable",503,origin); }
   return fail("Not found",404,origin);
@@ -157,6 +152,17 @@ export async function tick(env, scheduledTime, send = sendPush) {
   const devices = (await env.DB.prepare("SELECT * FROM devices LIMIT 3").all()).results;
   for (const device of devices) {
     try {
+      // Process deferred tests even if there is no normal reminder due.
+      if (device.test_due_at > 0 && device.test_due_at <= now) {
+        const testClaim = await env.DB.prepare("UPDATE devices SET test_due_at=0 WHERE device_hash=? AND test_due_at=?")
+          .bind(device.device_hash,device.test_due_at).run();
+        if (testClaim.meta.changes && now - device.test_due_at < 5*60*1000) {
+          let code = 0;
+          try { code = await send(device,jwk,env.VAPID_SUBJECT,"test"); } catch {}
+          if (code === 404 || code === 410) { await drop(env,device.device_hash); continue; }
+          if (code >= 200 && code < 300) await env.DB.prepare("UPDATE devices SET last_test=? WHERE device_hash=?").bind(now,device.device_hash).run();
+        }
+      }
       const slot = dueSlot(device,scheduledTime);
       if (!slot) continue;
       // Claim once before sending; avoids duplication on scheduler retries.

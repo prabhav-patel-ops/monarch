@@ -26,8 +26,8 @@ export default function BackgroundPushPanel({push}) {
       </label>
       <button className="solid none" type="submit" disabled={push.busy||!code||!!push.scheduleError}>Enable closed-app alerts</button>
     </form>}
-    {push.active&&<p className="faint">{push.scheduleCount || 0} distinct scheduled clock times on the relay.</p>}
-    {push.active&&<button className="solid none" disabled={push.busy} onClick={()=>void push.test()}>Send test alert</button>}
+    {push.active&&<p className="faint">{push.scheduleCount || 0} distinct scheduled clock times on the relay. The test is sent after roughly 1–2 minutes; close the app after tapping.</p>}
+    {push.active&&<button className="solid none" disabled={push.busy} onClick={()=>void push.test()}>Test while app is closed</button>}
     {(push.active||push.hasToken)&&<button className="ghost" disabled={push.busy} onClick={()=>void push.disable()}>Disable background alerts</button>}
     {push.configured&&<button className="ghost" disabled={push.busy} onClick={()=>void push.refresh()}>Recheck connection</button>}
     {!push.ready&&<p className="faint">Until push is verified, use Calendar export below for an iPhone alarm that works even when this app is closed.</p>}

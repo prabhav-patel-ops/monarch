@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS devices (
  timezone TEXT NOT NULL,
  schedules TEXT NOT NULL,
  last_slot TEXT,
+ test_due_at INTEGER NOT NULL DEFAULT 0,
  last_attempt INTEGER NOT NULL DEFAULT 0,
  last_test INTEGER NOT NULL DEFAULT 0,
  updated_at INTEGER NOT NULL
