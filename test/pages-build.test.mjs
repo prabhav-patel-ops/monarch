@@ -19,4 +19,11 @@ assert.ok(
 assert.ok(registerWorker.includes(`'${expectedBase}sw.js'`), "service worker must use the Pages base path");
 assert.ok(registerWorker.includes(`scope: '${expectedBase}'`), "service worker scope must use the Pages base path");
 
-console.log(`Pages build paths verified for ${expectedBase}`);
+const [worker, pushWorker] = await Promise.all([
+  readFile(new URL("../dist/sw.js",import.meta.url),"utf8"),
+  readFile(new URL("../dist/push-sw.js",import.meta.url),"utf8"),
+]);
+assert.ok(worker.includes("push-sw.js"),"generated service worker imports background push handler");
+assert.ok(pushWorker.includes('addEventListener("push"'),"push event handler shipped");
+assert.ok(pushWorker.includes("showNotification"),"visible alert handler shipped");
+console.log(`Pages build paths and push handler verified for ${expectedBase}`);

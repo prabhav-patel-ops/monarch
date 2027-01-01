@@ -35,10 +35,8 @@ export function notificationState() {
 /**
  * What this device can really do, and the honest caveat for each.
  *
- * `scheduledWhileClosed` is the one that matters and it is false everywhere on
- * the web. The Notification Triggers API that would have made it true was never
- * shipped beyond an origin trial, and iOS has no equivalent at all. The app's
- * answer is to export .ics with alarms and let the phone's Calendar ring.
+ * Platform APIs alone cannot prove scheduled background delivery. The Web Push 
+ * enrollment and test state in pushClient determines actual readiness.
  */
 export function capabilities() {
   const ios = isIOS();
@@ -65,9 +63,9 @@ export function capabilities() {
 
     note: ios
       ? standalone
-        ? "Installed on iOS. Notifications work while the app is open. Nothing can wake it once it is closed, so the calendar export is what actually rings."
+        ? "Installed on iOS. Notifications work while the app is open. Closed-app alerts need an enrolled push service. Calendar export is the fallback."
         : "On iOS, notifications only exist once the app is added to the Home Screen. Until then the calendar export is the only reminder that will reach you."
-      : "Notifications work while the app is open. No browser can wake a closed app on a schedule, so the calendar export is what actually rings.",
+      : "Notifications work while the app is open. Closed-app alerts need a verified push service; calendar export is the fallback.",
   };
 }
 
@@ -85,7 +83,15 @@ export async function requestNotifications() {
 export function notify(title, body, tag = "monarch") {
   if (!isBrowser || !("Notification" in window) || Notification.permission !== "granted") return false;
   try {
-    new Notification(title, { body, tag, icon: "/icon-192.png", badge: "/icon-192.png" });
+    if ("serviceWorker" in navigator) {
+      // iOS installed PWAs do not support the Notification constructor. Use
+      // the service worker API and an icon relative to this installed scope.
+      navigator.serviceWorker.ready.then(reg => reg.showNotification(title, { body, tag,
+        icon: new URL("icon-192.png", reg.scope).href, badge: new URL("icon-192.png", reg.scope).href,
+      })).catch(() => {});
+      return true;
+    }
+    new Notification(title, { body, tag });
     return true;
   } catch {
     return false;

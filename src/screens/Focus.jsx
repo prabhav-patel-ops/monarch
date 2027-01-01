@@ -5,6 +5,8 @@ import { shiftKey } from "../engine.js";
 import { quoteFor } from "../data.js";
 import { dailyRemindersIcs, downloadIcs } from "../calendar.js";
 import { capabilities, requestNotifications, notify, BLOCKING_REALITY } from "../platform.js";
+import BackgroundPushPanel from "../BackgroundPushPanel.jsx";
+import { deadlineReminders } from "../pushClient.js";
 
 /* ---------------- focus timer ---------------- */
 
@@ -199,10 +201,11 @@ function Leak({ state, todayKey, onLogFocus }) {
 
 /* ---------------- reminders ---------------- */
 
-function Reminders({ state, onReminder, flash }) {
+function Reminders({ state, todayKey, onReminder, flash, backgroundPush }) {
   const caps = capabilities();
   const [perm, setPerm] = useState(caps.notificationState);
   const reminders = state.settings.reminders || [];
+  const calendarReminders = [...reminders, ...(backgroundPush?.deadlines ? deadlineReminders : [])];
 
   return (
     <>
@@ -211,10 +214,7 @@ function Reminders({ state, onReminder, flash }) {
           <span>Notifications while open</span>
           <b style={{ color: caps.whileOpen ? "var(--agi)" : "var(--gold)" }}>{caps.whileOpen ? "Yes" : "Not granted"}</b>
         </div>
-        <div className="kv">
-          <span>Alerts while app is closed</span>
-          <b style={{ color: "#ff5c5c" }}>No</b>
-        </div>
+        <BackgroundPushPanel push={backgroundPush} />
         <div className="kv">
           <span>Calendar export</span>
           <b style={{ color: "var(--agi)" }}>Yes</b>
@@ -244,9 +244,7 @@ function Reminders({ state, onReminder, flash }) {
 
       <Win title="Daily reminders" right={`${reminders.filter((r) => r.on).length} on`}>
         <p className="faint" style={{ marginTop: 0 }}>
-          Set the times here, then export them into the calendar that already rings on your phone — that is what makes
-          them fire when the app is shut. Check the first import: iOS sometimes replaces an event alarm with your own
-          default alert setting, so confirm the time on one event before trusting the rest.
+          Set times here. Verified background push follows supported enabled times. Calendar export remains the reliable local fallback after import, and supports the two deadline prompts above. Confirm one imported event alarm first; avoid importing duplicate recurring events, and remove old recurring events before replacing them.
         </p>
         {reminders.map((r) => (
           <div className="row" key={r.id} style={{ marginBottom: 8, alignItems: "center", gap: 8 }}>
@@ -275,7 +273,7 @@ function Reminders({ state, onReminder, flash }) {
           className="solid none"
           style={{ marginTop: 8 }}
           onClick={async () => {
-            const r = await downloadIcs(dailyRemindersIcs(state.hunter.createdAt || "2026-01-01", reminders), "monarch-daily.ics");
+            const r = await downloadIcs(dailyRemindersIcs(todayKey, calendarReminders), "monarch-daily.ics");
             flash(r.ok ? "Exported — open the file to import" : r.reason);
           }}
         >
