@@ -25,7 +25,7 @@ import {
   burst, ring, floater, orb, combo as fxCombo, celebrate, collapse,
 } from "./fx.js";
 import { quoteFor } from "./data.js";
-import { routineQuests, ensureRoutines, validateRoutinePlan } from "./routines.js";
+import { routineQuests, ensureRoutines, validateRoutinePlan, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "./routines.js";
 import { scheduleWhileOpen } from "./platform.js";
 import Status from "./screens/Status.jsx";
 import Quests from "./screens/Quests.jsx";
@@ -142,13 +142,15 @@ export default function App() {
 
   /* ---- every mutation re-derives totals from the day log, then persists ---- */
   const commit = useCallback(
-    (mutate) => {
+    (mutate, afterSave) => {
       setState((prev) => {
         if (writeBlocked) {
           flash("Saving is paused until this device state is recovered or reloaded.");
           return prev;
         }
-        const draft = mutate(clone(prev));
+        let draft;
+        try { draft = mutate(clone(prev)); }
+        catch (error) { flash(error.message || "The change could not be saved."); return prev; }
         // A past correction may make an explicitly linked next-day penalty
         // obsolete. Prune that one link only; never rebuild history here.
         pruneResolvedCarryovers(draft.days, todayKey);
@@ -197,6 +199,7 @@ export default function App() {
         writeHash.current = written.hash;
         setStorageStatus("ok");
         setLocalSavePresent(hasLocalSave());
+        afterSave?.();
         return draft;
       });
     },
@@ -292,6 +295,56 @@ export default function App() {
     });
     flash("Compulsory routines added");
   }, [commit, todayKey, flash, writeBlocked]);
+
+  const onAddDatedRoutine = useCallback((value, finish = () => {}) => {
+    try {
+      if (writeBlocked) throw new Error("Reload or recover this device's save before adding routines.");
+      // Check against the actual private save and show what will be added.
+      const current = stateRef.current;
+      const preview = prepareDatedRoutine(current.routinePlan, value, todayKey);
+      if (!preview.changed) {
+        flash("This dated routine is already saved.");
+        finish();
+        return;
+      }
+      addDatedRoutineToState(clone(current), value, todayKey);
+      const task = preview.task;
+      const confirmText = [
+        `Add "${task.title}" each day from ${task.addedFrom} through ${task.end} (inclusive)?`,
+        "Compulsory, 0 XP. No timed reminder. Existing routines and history stay unchanged.",
+        "This saves only in the Monarch app you have open. Cancel if this is not your usual installation.",
+      ].join("\n\n");
+      if (!window.confirm(confirmText)) { finish(); return; }
+      commit((d) => {
+        addDatedRoutineToState(d, value, todayKey);
+        return d;
+      }, () => { flash("Dated routine saved."); finish(); });
+    } catch (error) { flash(error.message || "Could not add the dated routine."); }
+  }, [commit, todayKey, flash, writeBlocked]);
+
+  // A dedicated additive fragment is private to this browser. It is never
+  // transmitted to hosting, never replaces the plan, and requires consent.
+  const handledDatedFragment = useRef(null);
+  useEffect(() => {
+    const apply = () => {
+      const fragment = window.location.hash;
+      const prefix = "#add-routine=";
+      if (!fragment.startsWith(prefix) || handledDatedFragment.current === fragment) return;
+      handledDatedFragment.current = fragment;
+      const finish = () => {
+        if (window.location.hash === fragment) {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        }
+        handledDatedFragment.current = null;
+      };
+      try {
+        onAddDatedRoutine(decodeDatedRoutineFragment(fragment), finish);
+      } catch (error) { flash(error.message || "Could not read the dated routine link."); finish(); }
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, [onAddDatedRoutine, flash]);
 
   // The fragment is handled locally and removed after installation; routine
   // details never go in a request to the public hosting server.
@@ -693,7 +746,7 @@ export default function App() {
   const rank = rankFromLevel(level);
 
   const shared = {
-    state, todayKey, onToggle, onExcuse, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan,
+    state, todayKey, onToggle, onExcuse, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
     onToggleExercise, onLogSets, onLogCardio, onRenameExercise,
     onAddMeal, onRemoveMeal, onSetWater, onLogWeight, onLogWaist, onLogSleep,
     onExtract, onDismiss, onSettings, onImport, onReset, onRestoreRecovery,
