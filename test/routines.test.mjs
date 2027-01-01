@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { plan } from "./routine-fixture.mjs";
-import { DEFAULT_ROUTINE_PLAN, routineQuests, routineStreak, ensureRoutines } from "../src/routines.js";
+import { DEFAULT_ROUTINE_PLAN, routineQuests, routineStreak, ensureRoutines, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "../src/routines.js";
 import { generateDay, gradeDay, isDayCleared, shiftKey, dayEarnedXp, streakRecovery, dateKey } from "../src/engine.js";
 import { emptyState, hydrate, validateState } from "../src/store.js";
 import { dailyRemindersIcs } from "../src/calendar.js";
@@ -139,6 +139,74 @@ const preserved = hydrate(custom);
 assert.deepEqual(preserved.routinePlan, custom.routinePlan);
 assert.deepEqual(preserved.settings.reminders, custom.settings.reminders);
 assert.ok(routineQuests(nextFriday, preserved.routinePlan).some((q) => q.key === "routine_vitamin_d"));
+
+
+// Bounded additions use generic local data and never replace the plan.
+// Open a synthetic fragment on a fresh save, then test the existing-save path.
+const dated = { version: 1, key: "routine_local_example01", title: "Read a page", start: "2028-06-01", end: "2028-06-30" };
+const fragment = "#add-routine=" + Buffer.from(JSON.stringify(dated)).toString("base64url");
+const decoded = decodeDatedRoutineFragment(fragment);
+assert.deepEqual(decoded, dated);
+assert.throws(() => decodeDatedRoutineFragment("#add-routine=%%%"));
+const fresh = emptyState();
+const basePlan = JSON.parse(JSON.stringify(fresh.routinePlan));
+assert.ok(addDatedRoutineToState(fresh, decoded, "2028-06-01"));
+assert.deepEqual({ ...fresh.routinePlan, tasks: fresh.routinePlan.tasks.slice(0, -1) }, basePlan);
+const datedQuest = (key, p = fresh.routinePlan) => routineQuests(key, p).find((q) => q.key === dated.key);
+assert.equal(datedQuest("2028-05-31"), undefined);
+for (let i = 0; i < 30; i += 1) {
+  const q = datedQuest(shiftKey("2028-06-01", i));
+  assert.ok(q?.required && q.routine && q.xp === 0 && !q.time && !q.penalty);
+}
+assert.equal(datedQuest("2028-07-01"), undefined);
+assert.ok(!routineQuests("2028-06-02", fresh.routinePlan).some((q) => q.key === "routine_vitamin_d"));
+assert.ok(!fresh.settings.reminders.some((r) => r.id === dated.key));
+assert.equal(addDatedRoutineToState(fresh, decoded, "2028-06-15"), false);
+assert.equal(addDatedRoutineToState(fresh, { ...dated, key: "routine_local_another01" }, "2028-06-15"), false);
+assert.throws(() => prepareDatedRoutine(fresh.routinePlan, { ...dated, title: "Different title" }, "2028-06-15"));
+assert.throws(() => prepareDatedRoutine(basePlan, { ...dated, start: "2028-02-30" }, "2028-06-01"));
+assert.throws(() => prepareDatedRoutine(basePlan, { ...dated, time: "07:00" }, "2028-06-01"));
+assert.throws(() => prepareDatedRoutine(basePlan, dated, "2028-07-01"));
+
+const withHistory = emptyState();
+withHistory.days["2028-05-31"] = { date: "2028-05-31", quests: routineQuests("2028-05-31", withHistory.routinePlan) };
+withHistory.days["2028-06-01"] = { date: "2028-06-01", quests: routineQuests("2028-06-01", withHistory.routinePlan) };
+withHistory.days["2028-06-30"] = { date: "2028-06-30", quests: routineQuests("2028-06-30", withHistory.routinePlan) };
+withHistory.days["2028-07-01"] = { date: "2028-07-01", quests: routineQuests("2028-07-01", withHistory.routinePlan) };
+for (const day of Object.values(withHistory.days)) day.quests.forEach((q) => q.done = true);
+const priorDays = structuredClone(withHistory.days);
+assert.ok(addDatedRoutineToState(withHistory, dated, "2028-06-01"));
+assert.deepEqual(withHistory.days["2028-05-31"], priorDays["2028-05-31"]);
+assert.deepEqual(withHistory.days["2028-07-01"], priorDays["2028-07-01"]);
+for (const key of ["2028-06-01", "2028-06-30"]) {
+  const q = withHistory.days[key].quests.find((q) => q.key === dated.key);
+  assert.ok(q && !q.done);
+  assert.deepEqual(withHistory.days[key].quests.filter((q) => q.key !== dated.key), priorDays[key].quests);
+}
+withHistory.days["2028-06-01"].quests.find((q) => q.key === dated.key).done = true;
+const once = JSON.stringify(withHistory);
+assert.equal(addDatedRoutineToState(withHistory, dated, "2028-06-02"), false);
+assert.equal(JSON.stringify(withHistory), once);
+const datedRoundTrip = validateState(JSON.parse(JSON.stringify(withHistory))).state;
+assert.ok(datedRoundTrip.days["2028-06-01"].quests.find((q) => q.key === dated.key).done);
+assert.equal(datedRoundTrip.routinePlan.tasks.find((q) => q.key === dated.key).end, "2028-06-30");
+
+const late = emptyState();
+late.days["2028-06-01"] = priorDays["2028-06-01"];
+const latePrior = JSON.stringify(late.days);
+assert.ok(addDatedRoutineToState(late, dated, "2028-06-05"));
+assert.equal(JSON.stringify(late.days), latePrior);
+assert.equal(datedQuest("2028-06-04", late.routinePlan), undefined);
+assert.ok(datedQuest("2028-06-05", late.routinePlan));
+assert.ok(datedQuest("2028-06-30", late.routinePlan));
+assert.equal(datedQuest("2028-07-01", late.routinePlan), undefined);
+assert.equal(prepareDatedRoutine(late.routinePlan, dated, "2028-07-02").changed, false);
+
+const collision = emptyState();
+collision.days["2028-05-31"] = { date: "2028-05-31", quests: [{ key: dated.key, id: "personal" }] };
+const collisionBefore = JSON.stringify(collision);
+assert.throws(() => addDatedRoutineToState(collision, dated, "2028-06-01"));
+assert.equal(JSON.stringify(collision), collisionBefore);
 
 const history = {};
 for (let i = 0; i < 30; i++) {
