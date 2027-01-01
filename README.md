@@ -28,7 +28,7 @@ The Quests screen also has a private daily nail-biting counter with a quick **+1
 **Focus → Routines** shows the built-in daily/weekly routines and supports
 adding a private dated daily routine with inclusive first/last dates, no timed reminder and 0 XP.
 A dated addition does not replace the plan, change old logs, or apply before installation.
-A local additive fragment can also be pasted and reviewed in the current device's installation; dates can be adjusted with explicit confirmation. The same form is available below the daily quest board. Refresh app version checks the service worker without clearing the local save.
+A local additive fragment can also be pasted and reviewed in the current device's installation; dates can be adjusted with explicit confirmation. The setup and date editor live only in **More → Focus → Routines**, keeping the quest board focused on daily work. The Refresh app version control there checks the service worker without clearing the local save.
 
 From the dated planning release, daily quest rows expand into morning plans (05:00 local) and actual outcomes (22:00 local). A missed entry is marked absent; later correction stays visibly late. Log numeric quantity or percent, with partial XP and a full tick only at 100%. Compulsory binary routines retain their complete/not-done controls. Historical entries from before the release retain their original grade. All plans and actuals stay in the existing local backup.
 Optional replacement through a routine-plan JSON file remains available. Their tasks are

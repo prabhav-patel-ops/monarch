@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
-import DatedRoutineForm from "./DatedRoutineForm.jsx";
 import QuestPlanPanel, { QuestTrackingSummary } from "./QuestPlanPanel.jsx";
 import { isTrackedQuest, questFraction, questEarnedXp, localQuestStamp, QUEST_TRACKING_FROM } from "../questTracking.js";
 import { Win, Ico } from "../ui.jsx";
@@ -150,7 +149,7 @@ function SideQuests({ day, viewKey, isToday, onAddExtra, onRemoveExtra }) {
   );
 }
 
-export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite, onQuestPlan, onQuestActual, onBinaryActual, onAddDatedRoutine, onRefreshApp, flash }) {
+export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite, onQuestPlan, onQuestActual, onBinaryActual }) {
   const [viewKey, setViewKey] = useState(todayKey);
   const prevToday = useRef(todayKey);
   const [now, setNow] = useState(() => localQuestStamp());
@@ -354,13 +353,6 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </div>
       </Win>
 
-      {isToday && <Win title="Add or update a dated routine" right="Private">
-        <DatedRoutineForm {...{ state, todayKey, onAddDatedRoutine, flash }} />
-        <div style={{ marginTop: 16, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
-          <button type="button" className="ghost" onClick={onRefreshApp}>Refresh app version (keeps data)</button>
-          <p className="faint" style={{ marginBottom: 0 }}>Check for the current app version without clearing the local save.</p>
-        </div>
-      </Win>}
       {recovery.eligible && (
         <Win tone={recovery.complete ? "accent" : "danger"} title="Keep your streak" right={`${recovery.done}/${recovery.total} caught up`}>
           <p className="faint" style={{ margin: 0 }}>

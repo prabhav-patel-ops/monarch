@@ -9,7 +9,7 @@ import Gates from "../src/screens/Gates.jsx";
 import Dungeon from "../src/screens/Dungeon.jsx";
 import App from "../src/App.jsx";
 import Calendar from "../src/screens/Calendar.jsx";
-import Focus from "../src/screens/Focus.jsx";
+import Focus, { Routines } from "../src/screens/Focus.jsx";
 import Shadows from "../src/screens/Shadows.jsx";
 import SystemChat from "../src/screens/System.jsx";
 import { plan } from "./routine-fixture.mjs";
@@ -318,10 +318,15 @@ t("new daily board renders per-quest tracking and truthful partial XP", () => {
   assert.match(html,/Plan &amp; progress/);
   assert.match(html,/Actual: Logged · 40%/);
   assert.match(html,/05:00/); assert.match(html,/22:00/);
-  assert.match(html,/Add or update a dated routine/);
+  assert.doesNotMatch(html,/Add dated routine|Review pasted routine|Refresh app version/);
+  assert.equal(q.done,false);
+});
+
+t("routine setup and safe refresh stay in Focus, not the daily quest board", () => {
+  const html = renderToStaticMarkup(React.createElement(Routines, props(emptyState())));
+  assert.match(html,/Add dated routine/);
   assert.match(html,/Review pasted routine/);
   assert.match(html,/Refresh app version/);
-  assert.equal(q.done,false);
 });
 
 console.log(`\n${pass} passing`);

@@ -321,7 +321,7 @@ function Blocking() {
 
 /* ---------------- shell ---------------- */
 
-function Routines({ state, todayKey, onRoutinePlan, onAddDatedRoutine, flash }) {
+export function Routines({ state, todayKey, onRoutinePlan, onAddDatedRoutine, onRefreshApp, flash }) {
   return (
     <Win title="Compulsory routines" right="Required">
       <p className="faint" style={{ marginTop: 0 }}>
@@ -335,6 +335,10 @@ function Routines({ state, todayKey, onRoutinePlan, onAddDatedRoutine, flash }) 
           ? `${task.addedFrom} – ${task.end}` : task.time || "Scheduled day"}</b></div>
       ))}
       <DatedRoutineForm {...{ state, todayKey, onAddDatedRoutine, flash }} />
+      <div style={{ marginTop: 16, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
+        <button type="button" className="ghost" onClick={onRefreshApp}>Refresh app version (keeps data)</button>
+        <p className="faint" style={{ marginBottom: 0 }}>Check for the current app version without clearing the local save.</p>
+      </div>
       <label className="field" style={{ marginTop: 16 }}>
         <span>Replace with another routine plan (optional)</span>
         <input type="file" accept=".json,application/json" onChange={async (event) => {
