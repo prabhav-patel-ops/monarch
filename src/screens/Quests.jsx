@@ -1,4 +1,7 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import DatedRoutineForm from "./DatedRoutineForm.jsx";
+import QuestPlanPanel, { QuestTrackingSummary } from "./QuestPlanPanel.jsx";
+import { isTrackedQuest, questFraction, questEarnedXp, localQuestStamp, QUEST_TRACKING_FROM } from "../questTracking.js";
 import { Win, Ico } from "../ui.jsx";
 import { routineStreak } from "../routines.js";
 import {
@@ -147,8 +150,24 @@ function SideQuests({ day, viewKey, isToday, onAddExtra, onRemoveExtra }) {
   );
 }
 
-export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite }) {
+export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite, onQuestPlan, onQuestActual, onBinaryActual, onAddDatedRoutine, onRefreshApp, flash }) {
   const [viewKey, setViewKey] = useState(todayKey);
+  const prevToday = useRef(todayKey);
+  const [now, setNow] = useState(() => localQuestStamp());
+  const [expanded, setExpanded] = useState({});
+  useEffect(() => {
+    if (prevToday.current !== todayKey) {
+      const previous = prevToday.current;
+      setViewKey((key) => key === previous ? todayKey : key);
+      prevToday.current = todayKey;
+    }
+  }, [todayKey]);
+  useEffect(() => {
+    const refresh = () => setNow(localQuestStamp());
+    const timer = setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
   const day = state.days[viewKey];
   const isToday = viewKey === todayKey;
   const isFuture = viewKey > todayKey;
@@ -172,8 +191,8 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
   const dailyGrade = gradeDay(day, state.settings.difficulty);
   const avail = dayChargeableXp(day);
   const earned = day.quests
-    .filter((q) => q.done && !q.excused)
-    .reduce((sum, q) => sum + q.xp, 0);
+    .filter((q) => !q.excused)
+    .reduce((sum, q) => sum + questEarnedXp(q), 0);
   const pct = dailyGrade.ratio * 100;
   const cleared = dailyGrade.grade === "clean" || dailyGrade.grade === "held";
   const routines = day.quests.filter((q) => q.routine && !q.penalty).sort((a, b) => a.slot - b.slot);
@@ -207,18 +226,24 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
     return { key, count: Number(nailLog[key]) || 0, label: WD[parseKey(key).getDay()].slice(0, 2) };
   });
 
-  const QuestRow = ({ q }) => (
+  const renderQuestRow = (q) => {
+    const tracked = isTrackedQuest(viewKey, q);
+    const open = !!expanded[q.id];
+    const togglePanel = () => setExpanded((old) => ({ ...old, [q.id]: !old[q.id] }));
+    const activate = () => tracked ? togglePanel() : !isFuture && onToggle(viewKey, q.id);
+    return <React.Fragment key={q.id}>
     <div
       className="quest"
       data-done={q.done}
-      role="checkbox"
-      aria-checked={q.done}
+      role={tracked ? "button" : "checkbox"}
+      aria-expanded={tracked ? open : undefined}
+      aria-checked={tracked ? undefined : q.done}
       tabIndex={0}
-      onClick={() => !isFuture && onToggle(viewKey, q.id)}
+      onClick={() => !isFuture && activate()}
       onKeyDown={(e) => {
         if ((e.key === "Enter" || e.key === " ") && !isFuture) {
           e.preventDefault();
-          onToggle(viewKey, q.id);
+          activate();
         }
       }}
     >
@@ -232,7 +257,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
           {q.penalty && <span className="chip chip--pen">Penalty</span>}
           {recoveryKeys.has(q.key) && (!q.recoveryFor || q.recoveryFor === previousKey) &&
             <span className="chip chip--pen">Streak catch-up</span>}
-          <span className="qxp">{q.xp} xp</span>
+          <span className="qxp">{tracked ? `${questEarnedXp(q)}/${q.xp} xp · ${Math.floor(questFraction(q)*100)}%` : `${q.xp} xp`}</span>
           {!q.done && !isFuture && !q.required && (
             <button
               className="ghost"
@@ -246,7 +271,10 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </div>
       </div>
     </div>
-  );
+    {tracked && !isFuture && <QuestPlanPanel {...{ q, date: viewKey, now, expanded: open, toggle: togglePanel, onQuestPlan, onQuestActual }} />}
+    {q.routine && viewKey >= QUEST_TRACKING_FROM && <div className="quest-plan-panel"><QuestTrackingSummary q={q} date={viewKey} now={now} />{!q.done && !isFuture && <button type="button" className="ghost quest-plan-button" onClick={() => onBinaryActual(viewKey, q.id)}>Record not done</button>}</div>}
+    </React.Fragment>;
+  };
 
   return (
     <>
@@ -255,7 +283,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
           <p className="faint" style={{ marginTop: 0 }}>
             Required to clear this day. Most earn 0 XP; tomorrow planning earns 5 XP. These stay on their scheduled date.
           </p>
-          {routines.map((q) => <QuestRow key={q.id} q={q} />)}
+          {routines.map(renderQuestRow)}
           <p className="faint" style={{ marginBottom: 0 }}>
             Routine streak: {routineRun} days · {Math.min(30, routineRun)}/30 toward a month of consistency.
             {routineRun >= 30 ? " 30-day milestone reached." : ""} No bonus XP enabled.
@@ -299,6 +327,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </p>
       </Win>
       <Win tone={cleared ? "accent" : undefined} title="Daily quest" right={pretty(viewKey)}>
+        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan each quest before 05:00; log actual work before 22:00. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>
         <div className="xp-row">
           <div className="xp-level stat-num" style={{ fontSize: 26, color: cleared ? "var(--rune)" : "var(--text)" }}>
             {earned}
@@ -313,7 +342,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         <div className="bar"><i style={{ width: `${pct}%` }} /></div>
 
         <div style={{ marginTop: 12 }}>
-          {normal.map((q) => <QuestRow key={q.id} q={q} />)}
+          {normal.map(renderQuestRow)}
         </div>
 
         <div className="row" style={{ marginTop: 14 }}>
@@ -325,6 +354,13 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </div>
       </Win>
 
+      {isToday && <Win title="Add or update a dated routine" right="Private">
+        <DatedRoutineForm {...{ state, todayKey, onAddDatedRoutine, flash }} />
+        <div style={{ marginTop: 16, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
+          <button type="button" className="ghost" onClick={onRefreshApp}>Refresh app version (keeps data)</button>
+          <p className="faint" style={{ marginBottom: 0 }}>Check for the current app version without clearing the local save.</p>
+        </div>
+      </Win>}
       {recovery.eligible && (
         <Win tone={recovery.complete ? "accent" : "danger"} title="Keep your streak" right={`${recovery.done}/${recovery.total} caught up`}>
           <p className="faint" style={{ margin: 0 }}>
@@ -343,7 +379,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
           <p className="faint" style={{ marginTop: 0 }}>
             Left undone yesterday and not already on today's board. Worth one and a half times face value if you clear them today.
           </p>
-          {penalties.map((q) => <QuestRow key={q.id} q={q} />)}
+          {penalties.map(renderQuestRow)}
         </Win>
       )}
 
