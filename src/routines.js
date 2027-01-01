@@ -10,7 +10,7 @@ const previousKey = (key) => {
 // their next reload; completion history still remains device-local.
 export const DEFAULT_ROUTINE_PLAN = {
   version: 1,
-  builtInRevision: 2,
+  builtInRevision: 3,
   start: "2026-10-21",
   tasks: [
     {
@@ -23,14 +23,6 @@ export const DEFAULT_ROUTINE_PLAN = {
         { weekdays: [3], title: "Wednesday special prayer", detail: "Complete the special Wednesday morning prayer." },
         { weekdays: [5], monthWeek: 1, title: "First-Friday special prayer", detail: "Complete the special prayer for the first Friday of the month." },
       ],
-    },
-    {
-      key: "routine_vitamin_d",
-      title: "Take vitamin D",
-      detail: "Take the weekly vitamin D tablet on Friday morning.",
-      time: "07:40",
-      weekdays: [5],
-      priorSchedule: { until: "2026-10-22", weekdays: [0, 1, 2, 3, 4, 5, 6] },
     },
     {
       key: "routine_thursday_mandir",
@@ -62,6 +54,17 @@ export const DEFAULT_ROUTINE_PLAN = {
   ],
 };
 
+// A retired built-in routine is retained only to evaluate pre-retirement history.
+const RETIRED_ROUTINE = {
+      key: "routine_vitamin_d",
+      title: "Take vitamin D",
+      detail: "Take the weekly vitamin D tablet on Friday morning.",
+      time: "07:40",
+      weekdays: [5],
+      priorSchedule: { until: "2026-10-22", weekdays: [0, 1, 2, 3, 4, 5, 6] },
+    };
+const ROUTINE_RETIREMENT_DATE = "2027-01-01";
+
 const BUILT_IN_KEYS_V1 = [
   "routine_morning_prayer", "routine_vitamin_d", "routine_thursday_mandir",
   "routine_sunday_moong", "routine_wednesday_lasun",
@@ -73,11 +76,24 @@ export function upgradeBuiltInRoutinePlan(plan) {
   if (!plan) return JSON.parse(JSON.stringify(DEFAULT_ROUTINE_PLAN));
   if (plan.builtInRevision === DEFAULT_ROUTINE_PLAN.builtInRevision) return plan;
   const keys = Array.isArray(plan.tasks) ? plan.tasks.map((task) => task.key).sort() : [];
-  const original = [...BUILT_IN_KEYS_V1].sort();
-  if (keys.length === original.length && keys.every((key, index) => key === original[index])) {
+  const matches = (expected) => keys.length === expected.length && keys.every((key, index) => key === [...expected].sort()[index]);
+  if (plan.builtInRevision === 2 && matches([...BUILT_IN_KEYS_V1, "plan_tomorrow"])) {
+    return { ...plan, builtInRevision: DEFAULT_ROUTINE_PLAN.builtInRevision,
+      tasks: plan.tasks.filter((task) => task.key !== RETIRED_ROUTINE.key) };
+  }
+  if (!plan.builtInRevision && matches(BUILT_IN_KEYS_V1)) {
     return JSON.parse(JSON.stringify(DEFAULT_ROUTINE_PLAN));
   }
   return plan;
+}
+
+function retiredBuiltIn(plan) {
+  return plan?.builtInRevision === DEFAULT_ROUTINE_PLAN.builtInRevision &&
+    !plan.tasks.some((task) => task.key === RETIRED_ROUTINE.key);
+}
+
+export function removeRetiredRoutineReminder(reminders, plan) {
+  return retiredBuiltIn(plan) ? reminders.filter((r) => r.id !== RETIRED_ROUTINE.key) : reminders;
 }
 
 export function validateRoutinePlan(value) {
@@ -116,7 +132,9 @@ export function validateRoutinePlan(value) {
 export function routineQuests(key, plan) {
   if (!plan || key < plan.start) return [];
   const d = localDate(key);
-  return plan.tasks.filter((task) => {
+  const tasks = [...plan.tasks];
+  if (retiredBuiltIn(plan) && key < ROUTINE_RETIREMENT_DATE) tasks.splice(1, 0, RETIRED_ROUTINE);
+  return tasks.filter((task) => {
     const weekdays = task.priorSchedule && key <= task.priorSchedule.until
       ? task.priorSchedule.weekdays
       : task.weekdays;
@@ -138,7 +156,10 @@ export function ensureRoutines(day, plan) {
   if (!day || !Array.isArray(day.quests)) return;
   const tasks = routineQuests(day.date, plan);
   const expected = new Set(tasks.map((q) => q.key));
-  day.quests = day.quests.filter((q) => !q.routine || (!q.penalty && expected.has(q.key)));
+  day.quests = day.quests.filter((q) => !q.routine || (!q.penalty && (
+    expected.has(q.key) || (retiredBuiltIn(plan) && day.date === ROUTINE_RETIREMENT_DATE &&
+      q.key === RETIRED_ROUTINE.key && q.done && !q.excused)
+  )));
   for (const task of tasks) {
     const existing = day.quests.find((q) => q.key === task.key && !q.penalty);
     if (existing) Object.assign(existing, task, { done: !!existing.done, excused: false });
