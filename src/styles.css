@@ -1064,3 +1064,15 @@ to{
   opacity:.85;
   margin-right:2px}
 
+
+/* Daily quest plan and progress: separate the editor from the completion control. */
+.quest-plan-panel{margin:0 0 12px 12px;border-left:1px solid var(--line-soft);padding:8px 0 8px 12px}
+.quest-tracking-summary{display:flex;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--text-faint);margin-bottom:6px}
+.quest-tracking-summary span{padding:3px 7px;border:1px solid var(--line-soft);border-radius:6px}
+.quest-tracking-summary [data-status="absent"],.quest-tracking-summary [data-status="late"]{color:var(--gold);border-color:var(--gold)}
+.quest-tracking-summary [data-status="logged"],.quest-tracking-summary [data-status="fixed"]{color:var(--rune)}
+.quest-plan-button{font-size:11px;padding:7px 9px;min-height:32px}
+.quest-plan-fields{display:grid;gap:14px;padding-top:10px}
+.quest-plan-fields form{border-top:1px solid var(--line-soft);padding-top:12px}
+.quest-plan-fields textarea{resize:vertical;min-height:64px}
+.quest-plan-heading{font-size:12px;letter-spacing:.8px;color:var(--text);text-transform:uppercase;margin-bottom:8px}
