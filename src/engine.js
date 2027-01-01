@@ -5,6 +5,7 @@
    ============================================================ */
 
 import { routineQuests } from "./routines.js";
+import { questEarnedXp, questRemainingXp } from "./questTracking.js";
 
 export const STATS = ["STR", "AGI", "INT", "PER", "VIT"];
 
@@ -182,10 +183,11 @@ export function generateDay(dk, templatesByWeekday, prog, prevDay, bar, routineP
         scheduled.recoveryFor = prevDay.date;
         return;
       }
+      const { tracking, ...carry } = q;
       quests.push({
-        ...q,
+        ...carry,
         id: `${dk}#p${i}#${q.key}`,
-        xp: Math.round(q.xp * 1.5),
+        xp: Math.round(questRemainingXp(q) * 1.5),
         done: false,
         penalty: true,
         recoveryFor: prevDay.date,
@@ -204,7 +206,7 @@ export function dayAvailableXp(day) {
 }
 
 export function dayEarnedXp(day) {
-  return day.quests.filter((q) => q.done).reduce((s, q) => s + q.xp, 0);
+  return day.quests.reduce((s, q) => s + questEarnedXp(q), 0);
 }
 
 // The standard board clears at 80%. Required quests must still be completed.
@@ -272,7 +274,7 @@ export function dayChargeableXp(day) {
 export function gradeDay(day, mode) {
   const avail = dayChargeableXp(day);
   if (avail === 0) return { ratio: 1, shortfall: 0, grade: "void", bar: 1, needed: 0 };
-  const earned = day.quests.filter((q) => q.done && !q.excused).reduce((s, q) => s + q.xp, 0);
+  const earned = day.quests.filter((q) => !q.excused).reduce((s, q) => s + questEarnedXp(q), 0);
   const ratio = Math.min(1, earned / avail);
   const requiredMissed = day.quests.filter((q) => q.required && !q.done && !q.excused);
   // Older days keep the standard recorded when they were generated.
@@ -283,7 +285,7 @@ export function gradeDay(day, mode) {
   // Clear the day and you owe nothing, however much of the board is left.
   // Below the bar, a total collapse still reads as a full shortfall of 1.
   const clears = ratio >= bar && requiredMissed.length === 0;
-  const requiredXp = requiredMissed.reduce((sum, q) => sum + q.xp, 0);
+  const requiredXp = requiredMissed.reduce((sum, q) => sum + questRemainingXp(q), 0);
   const shortfall = clears ? 0 : Math.max(ratio >= bar ? requiredXp / avail : (bar - ratio) / bar, 1 / avail);
 
   let grade;
@@ -365,9 +367,9 @@ export function dayPenalty(day, multiplier = 1, depth = PENALTY_DEPTH, mode) {
 
   // Attribute the charge to the stats actually left short.
   const missed = day.quests.filter((q) => !q.done && !q.excused);
-  const missedXp = missed.reduce((s, q) => s + q.xp, 0) || 1;
+  const missedXp = missed.reduce((s, q) => s + questRemainingXp(q), 0) || 1;
   missed.forEach((q) => {
-    out[q.stat] += Math.round(total * (q.xp / missedXp));
+    out[q.stat] += Math.round(total * (questRemainingXp(q) / missedXp));
   });
 
   return { total, byStat: out, days: +costDays.toFixed(2) };
@@ -469,7 +471,11 @@ export function pruneResolvedCarryovers(days, throughKey) {
     day.quests = day.quests.filter((q) => {
       if (!q.recoveryFor) return true;
       const source = days[q.recoveryFor]?.quests?.find((candidate) => candidate.key === q.key && !candidate.penalty);
-      if (!source || (!source.done && !source.excused)) return true;
+      if (!source) return true;
+      if (!source.done && !source.excused) {
+        if (q.penalty && source.tracking?.actual) q.xp = Math.round(questRemainingXp(source) * 1.5);
+        return true;
+      }
       if (q.penalty) {
         removed += 1;
         return false;
@@ -580,8 +586,9 @@ export function recomputeTotals(days, shadows, todayKey, mode) {
 
     // Credit everything done, on any day including today.
     d.quests.forEach((q) => {
-      if (!q.done) return;
-      const gain = Math.round(q.xp * shadowMultiplier(shadows, q.stat));
+      const earned = questEarnedXp(q);
+      if (!earned) return;
+      const gain = Math.round(earned * shadowMultiplier(shadows, q.stat));
       statXp[q.stat] += gain;
       total += gain;
     });
@@ -1089,7 +1096,7 @@ export function journeyEvents(state, todayKey) {
   keys.forEach((k) => {
     const d = days[k];
     if (!d.generated) return;
-    d.quests.forEach((q) => { if (q.done) running += q.xp; });
+    d.quests.forEach((q) => { running += questEarnedXp(q); });
     const lvl = levelFromTotalXp(running).level;
     if (lvl > lastLevel) {
       const rank = rankFromLevel(lvl);
