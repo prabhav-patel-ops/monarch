@@ -322,7 +322,17 @@ function Blocking() {
 
 /* ---------------- shell ---------------- */
 
-function Routines({ state, onRoutinePlan, flash }) {
+function Routines({ state, todayKey, onRoutinePlan, onAddDatedRoutine, flash }) {
+  const [title, setTitle] = useState("");
+  const [start, setStart] = useState(todayKey);
+  const [end, setEnd] = useState(() => shiftKey(todayKey, 29));
+  const submit = (event) => {
+    event.preventDefault();
+    const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "")
+      : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    onAddDatedRoutine({ version: 1, key: `routine_local_${id}`, title, start, end });
+  };
   return (
     <Win title="Compulsory routines" right="Required">
       <p className="faint" style={{ marginTop: 0 }}>
@@ -331,9 +341,23 @@ function Routines({ state, onRoutinePlan, flash }) {
         Every scheduled routine is required to clear its day. Most give 0 XP; tomorrow planning gives 5 XP.
         A separate streak tracks 30 days; bonus XP is off.
       </p>
-      {(state.routinePlan?.tasks || []).map((task) => (
-        <div className="kv" key={task.key}><span>{task.title}</span><b>{task.time || "Scheduled day"}</b></div>
+      {(state.routinePlan?.tasks || []).filter((task) => !task.end || task.end >= todayKey).map((task) => (
+        <div className="kv" key={task.key}><span>{task.title}</span><b>{task.localDated
+          ? `${task.addedFrom} – ${task.end}` : task.time || "Scheduled day"}</b></div>
       ))}
+      <form onSubmit={submit} style={{ marginTop: 16 }}>
+        <p className="faint">Add a temporary daily routine without replacing your current plan. It stops after the last date, but the log remains.</p>
+        <label className="field"><span>Routine title</span>
+          <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} required />
+        </label>
+        <label className="field"><span>First day</span>
+          <input type="date" value={start} onChange={(event) => setStart(event.target.value)} required />
+        </label>
+        <label className="field"><span>Last day (inclusive)</span>
+          <input type="date" min={start} value={end} onChange={(event) => setEnd(event.target.value)} required />
+        </label>
+        <button className="btn" type="submit">Add dated routine</button>
+      </form>
       <label className="field" style={{ marginTop: 16 }}>
         <span>Replace with another routine plan (optional)</span>
         <input type="file" accept=".json,application/json" onChange={async (event) => {
