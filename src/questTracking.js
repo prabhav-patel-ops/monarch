@@ -1,0 +1,87 @@
+// Private daily quest plans and progress. Untouched older quest records retain
+// their original binary grading. New planning is introduced on this release date.
+export const QUEST_TRACKING_FROM = "2027-01-02";
+export const isTrackedQuest = (date, quest) => date >= QUEST_TRACKING_FROM && !quest.routine && !quest.penalty;
+const pad = n => String(n).padStart(2,"0");
+export function localQuestStamp(date = new Date()) {
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+const safeText = (value, limit) => typeof value === "string" && value.trim().length <= limit ? value.trim() : null;
+const validStamp = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value);
+const number = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1e9;
+export function questFraction(q) {
+  if (q?.tracking?.actual && number(q.tracking.actual.value)) {
+    const { actual, plan } = q.tracking;
+    if (actual.mode === "quantity" && number(plan?.target) && plan.target > 0) return Math.min(1, actual.value / plan.target);
+    if (actual.mode === "percent") return Math.min(1, actual.value / 100);
+    return 0;
+  }
+  return q?.done ? 1 : 0;
+}
+export function questEarnedXp(q) {
+  if (!q.tracking?.actual) return q.done ? q.xp : 0;
+  if (q.excused) return 0;
+  return Math.floor(q.xp * questFraction(q));
+}
+export const questRemainingXp = q => Math.max(0, q.xp - questEarnedXp(q));
+
+export function recordQuestPlan(q, date, values, stamp = localQuestStamp()) {
+  if (!isTrackedQuest(date, q) || !validStamp(stamp) || stamp.slice(0,10) < date) throw new Error("This quest cannot be planned yet.");
+  const text = safeText(values.text, 1000);
+  const target = values.target == null || values.target === "" ? null : Number(values.target);
+  const unit = target == null ? "" : safeText(values.unit, 60);
+  if (!text || (target != null && (!number(target) || target <= 0 || !unit))) throw new Error("Enter a specific plan, and a positive target with a unit if measuring quantity.");
+  const old = q.tracking?.plan;
+  const actual = q.tracking?.actual;
+  if (actual && ((target == null ? "percent" : "quantity") !== actual.mode || (target != null && old?.unit !== unit))) {
+    throw new Error("Keep the same measurement type and unit after logging actual work.");
+  }
+  q.tracking = { ...q.tracking, plan: {
+    text, target, unit, firstAt: old?.firstAt || stamp, updatedAt: stamp,
+    original: old?.original || { text, target, unit },
+  }};
+  if (actual) q.done = questFraction(q) === 1;
+  return q;
+}
+export function recordQuestActual(q, date, values, stamp = localQuestStamp()) {
+  if (!isTrackedQuest(date, q) || !validStamp(stamp) || stamp.slice(0,10) < date) throw new Error("This quest cannot be logged yet.");
+  const mode = q.tracking?.plan?.target != null ? "quantity" : "percent";
+  const value = values.value === "" || values.value == null ? NaN : Number(values.value);
+  const text = safeText(values.text, 1000);
+  if (!number(value) || (mode === "percent" && value > 100) || text === null || (mode === "percent" && !text)) throw new Error("Enter valid actual progress and a brief outcome (required for percentage progress).");
+  const old = q.tracking?.actual;
+  q.tracking = { ...q.tracking, actual: {
+    mode, value, text, firstAt: old?.firstAt || stamp, updatedAt: stamp,
+    original: old?.original || { mode, value, text },
+  }};
+  q.done = questFraction(q) === 1;
+  q.excused = false;
+  return q;
+}
+export function recordBinaryRoutine(q, date, done, stamp = localQuestStamp()) {
+  if (!q.routine || date < QUEST_TRACKING_FROM) return q;
+  const old = q.tracking?.binary;
+  q.tracking = { ...q.tracking, binary: { done: !!done, firstAt: old?.firstAt || stamp, updatedAt: stamp }};
+  return q;
+}
+
+// Status is computed in the device's local calendar, so deadlines are
+// reflected even in a closed/offline PWA without synthetic completion records.
+// First valid entry remains the audit anchor after edits.
+export function questTrackingStatus(q, date, now = localQuestStamp()) {
+  if (date < QUEST_TRACKING_FROM) return null;
+  const binary = q.routine;
+  const tracked = isTrackedQuest(date, q);
+  if (!binary && !tracked) return null;
+  const p = q.tracking?.plan, a = binary ? q.tracking?.binary : q.tracking?.actual;
+  const pd = `${date}T05:00:00`, ad = `${date}T22:00:00`;
+  const status = (entry, deadline) => entry?.firstAt ? (entry.firstAt >= deadline ? "late" : "logged") : now >= deadline ? "absent" : "pending";
+  return {
+    plan: binary ? "fixed" : status(p, pd),
+    actual: status(a, ad),
+    planEditedLate: !!p && p.firstAt < pd && p.updatedAt >= pd,
+    actualEditedLate: !!a && a.firstAt < ad && a.updatedAt >= ad,
+    fraction: questFraction(q),
+    legacyTick: !a && q.done === true,
+  };
+}

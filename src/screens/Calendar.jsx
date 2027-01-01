@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { Win } from "../ui.jsx";
+import { questFraction, questEarnedXp } from "../questTracking.js";
 import {
   monthCells, monthSummary, GRADE_TONE, buildSchedule, journeyEvents,
   seasonProgress, parseKey, shiftKey, shiftMonthSelection, daysBetween, levelFromTotalXp, rankFromLevel, streakRecovery,
@@ -150,9 +151,9 @@ function Month({ state, todayKey, flash, onJournal }) {
               {day.quests.map((q) => (
                 <div className="kv" key={q.id}>
                   <span style={{ opacity: q.done ? 1 : 0.55, textDecoration: q.excused ? "line-through" : "none" }}>
-                    {q.done ? "✓" : q.excused ? "—" : "✗"} {q.title}
+                    {q.done ? "✓" : q.excused ? "—" : questFraction(q) > 0 ? `${Math.floor(questFraction(q)*100)}%` : "✗"} {q.title}
                   </span>
-                  <b className="faint">{q.stat} · {q.xp}</b>
+                  <b className="faint">{q.stat} · {q.tracking?.actual ? `${questEarnedXp(q)}/${q.xp}` : q.xp}</b>
                 </div>
               ))}
             </div>

@@ -13,6 +13,7 @@ import Focus from "../src/screens/Focus.jsx";
 import Shadows from "../src/screens/Shadows.jsx";
 import SystemChat from "../src/screens/System.jsx";
 import { plan } from "./routine-fixture.mjs";
+import { recordQuestPlan, recordQuestActual } from "../src/questTracking.js";
 
 const todayKey = "2026-08-31";
 let pass = 0;
@@ -304,6 +305,23 @@ t("the daily nail-biting counter renders its count, controls and seven-day histo
   assert.match(html, /Add one nail-biting count/);
   assert.match(html, />3</);
   assert.equal((html.match(/font-size:10px/g) || []).length >= 7, true);
+});
+
+t("new daily board renders per-quest tracking and truthful partial XP", () => {
+  const state = emptyState();
+  const key = "2027-01-02";
+  state.days[key] = generateDay(key, state.templates, state.progression, null, .8, state.routinePlan);
+  const q = state.days[key].quests.find((item) => !item.routine && !item.penalty);
+  recordQuestPlan(q,key,{text:"Practice five examples",target:5,unit:"examples"},key+"T04:30:00");
+  recordQuestActual(q,key,{value:2,text:"Two solved"},key+"T21:00:00");
+  const html = renderToStaticMarkup(React.createElement(Quests, { ...props(state), todayKey:key }));
+  assert.match(html,/Plan &amp; progress/);
+  assert.match(html,/Actual: Logged · 40%/);
+  assert.match(html,/05:00/); assert.match(html,/22:00/);
+  assert.match(html,/Add or update a dated routine/);
+  assert.match(html,/Review pasted routine/);
+  assert.match(html,/Refresh app version/);
+  assert.equal(q.done,false);
 });
 
 console.log(`\n${pass} passing`);
