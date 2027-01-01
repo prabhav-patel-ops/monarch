@@ -27,6 +27,8 @@ import {
 import { quoteFor } from "./data.js";
 import { routineQuests, ensureRoutines, validateRoutinePlan, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "./routines.js";
 import { scheduleWhileOpen } from "./platform.js";
+import { isTrackedQuest, recordQuestPlan, recordQuestActual, recordBinaryRoutine, localQuestStamp } from "./questTracking.js";
+import { checkPwaVersion } from "./pwaUpdate.js";
 import Status from "./screens/Status.jsx";
 import Quests from "./screens/Quests.jsx";
 import Gates from "./screens/Gates.jsx";
@@ -123,6 +125,18 @@ export default function App() {
   useEffect(() => {
     requestPersistentStorage().then((result) => setPersistenceStatus(result.status));
   }, []);
+  useEffect(() => {
+    const check = () => { if (!document.hidden) checkPwaVersion().catch(() => {}); };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    const timer = setInterval(check, 30 * 60 * 1000);
+    return () => { clearInterval(timer); window.removeEventListener("focus", check); document.removeEventListener("visibilitychange", check); };
+  }, []);
+  const onRefreshApp = useCallback(() => {
+    flash("Checking for an app update… Your saved data stays here.");
+    checkPwaVersion(true).catch(() => flash("Could not check for updates. Try again online."));
+  }, [flash]);
 
   /* Another tab changing monarch.v1 makes this in-memory branch stale. Keep a
      recovery copy and stop writes instead of silently overwriting that tab. */
@@ -310,7 +324,7 @@ export default function App() {
       addDatedRoutineToState(clone(current), value, todayKey);
       const task = preview.task;
       const confirmText = [
-        `Add "${task.title}" each day from ${task.addedFrom} through ${task.end} (inclusive)?`,
+        `${preview.revised ? "Update dates for" : "Add"} "${task.title}" each day from ${task.addedFrom} through ${task.end} (inclusive)?`,
         "Compulsory, 0 XP. No timed reminder. Existing routines and history stay unchanged.",
         "This saves only in the Monarch app you have open. Cancel if this is not your usual installation.",
       ].join("\n\n");
@@ -318,7 +332,7 @@ export default function App() {
       commit((d) => {
         addDatedRoutineToState(d, value, todayKey);
         return d;
-      }, () => { flash("Dated routine saved."); finish(); });
+      }, () => { flash(preview.revised ? "Routine dates updated." : "Dated routine saved."); finish(); });
     } catch (error) { flash(error.message || "Could not add the dated routine."); }
   }, [commit, todayKey, flash, writeBlocked]);
 
@@ -362,7 +376,9 @@ export default function App() {
   const onToggle = useCallback(
     (dk, qid) => {
       const before = stateRef.current?.days?.[dk]?.quests?.find((x) => x.id === qid);
+      if (before && isTrackedQuest(dk, before)) { flash("Open plan & progress and enter the actual result."); return; }
       const clearing = !!before && !before.done;
+      const stamp = localQuestStamp();
       commit((d) => {
         const day = d.days[dk];
         if (!day) return d;
@@ -370,6 +386,7 @@ export default function App() {
         if (!q) return d;
         q.done = !q.done;
         if (q.done) q.excused = false;
+        if (q.routine) recordBinaryRoutine(q, dk, q.done, stamp);
         return d;
       });
       if (clearing) {
@@ -381,6 +398,37 @@ export default function App() {
     },
     [commit, flash, questFx, todayKey]
   );
+
+  const onBinaryActual = useCallback((dk, qid) => {
+    const stamp = localQuestStamp();
+    commit((d) => {
+      const q = d.days[dk]?.quests.find((item) => item.id === qid);
+      if (!q?.routine) throw new Error("Routine not found.");
+      q.done = false;
+      recordBinaryRoutine(q, dk, false, stamp);
+      return d;
+    }, () => flash("Recorded as not done."));
+  }, [commit, flash]);
+
+  const onQuestPlan = useCallback((dk, qid, values) => {
+    const stamp = localQuestStamp();
+    commit((d) => {
+      const q = d.days[dk]?.quests.find((item) => item.id === qid);
+      if (!q) throw new Error("Quest not found.");
+      recordQuestPlan(q, dk, values, stamp);
+      return d;
+    }, () => flash("Plan saved."));
+  }, [commit, flash]);
+
+  const onQuestActual = useCallback((dk, qid, values) => {
+    const stamp = localQuestStamp();
+    commit((d) => {
+      const q = d.days[dk]?.quests.find((item) => item.id === qid);
+      if (!q) throw new Error("Quest not found.");
+      recordQuestActual(q, dk, values, stamp);
+      return d;
+    }, () => flash("Actual progress saved."));
+  }, [commit, flash]);
 
   const onExcuse = useCallback(
     (dk, qid) => {
@@ -746,7 +794,7 @@ export default function App() {
   const rank = rankFromLevel(level);
 
   const shared = {
-    state, todayKey, onToggle, onExcuse, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
+    state, todayKey, onToggle, onExcuse, onQuestPlan, onQuestActual, onBinaryActual, onRefreshApp, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
     onToggleExercise, onLogSets, onLogCardio, onRenameExercise,
     onAddMeal, onRemoveMeal, onSetWater, onLogWeight, onLogWaist, onLogSleep,
     onExtract, onDismiss, onSettings, onImport, onReset, onRestoreRecovery,
