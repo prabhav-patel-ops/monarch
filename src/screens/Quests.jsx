@@ -327,7 +327,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </p>
       </Win>
       <Win tone={cleared ? "accent" : undefined} title="Daily quest" right={pretty(viewKey)}>
-        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan each quest before 05:00; log actual work before 22:00. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>
+        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan each quest before 05:00; log actual work before 22:00. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
         <div className="xp-row">
           <div className="xp-level stat-num" style={{ fontSize: 26, color: cleared ? "var(--rune)" : "var(--text)" }}>
             {earned}
