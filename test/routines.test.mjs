@@ -49,7 +49,7 @@ assert.equal(streakRecovery({ "2026-10-21": day, "2026-10-22": board("2026-10-22
 
 const today = dateKey(new Date());
 const state = emptyState();
-assert.equal(state.routinePlan.tasks.length, 6);
+assert.equal(state.routinePlan.tasks.length, 5);
 assert.equal(state.routinePlan.tasks[0].key, "routine_morning_prayer");
 assert.ok(routineQuests("2026-10-22", DEFAULT_ROUTINE_PLAN).some((q) => q.key === "routine_vitamin_d"));
 assert.ok(routineQuests("2026-10-23", DEFAULT_ROUTINE_PLAN).some((q) => q.key === "routine_vitamin_d"));
@@ -75,7 +75,18 @@ const defaulted = hydrate(legacyWithoutPlan);
 assert.deepEqual(defaulted.routinePlan, DEFAULT_ROUTINE_PLAN);
 assert.equal(defaulted.days[today].quests.filter((q) => q.routine).length, routineQuests(today, DEFAULT_ROUTINE_PLAN).length);
 
-const oldBuiltIn = JSON.parse(JSON.stringify(DEFAULT_ROUTINE_PLAN));
+const legacyVitamin = {
+      key: "routine_vitamin_d",
+      title: "Take vitamin D",
+      detail: "Take the weekly vitamin D tablet on Friday morning.",
+      time: "07:40",
+      weekdays: [5],
+      priorSchedule: { until: "2026-10-22", weekdays: [0, 1, 2, 3, 4, 5, 6] },
+    };
+const revisionTwo = JSON.parse(JSON.stringify(DEFAULT_ROUTINE_PLAN));
+revisionTwo.builtInRevision = 2;
+revisionTwo.tasks.splice(1, 0, legacyVitamin);
+const oldBuiltIn = JSON.parse(JSON.stringify(revisionTwo));
 delete oldBuiltIn.builtInRevision;
 oldBuiltIn.tasks = oldBuiltIn.tasks.filter((task) => task.key !== "plan_tomorrow");
 const oldVitamin = oldBuiltIn.tasks.find((task) => task.key === "routine_vitamin_d");
@@ -85,9 +96,49 @@ const migratedBuiltIn = emptyState();
 migratedBuiltIn.routinePlan = oldBuiltIn;
 migratedBuiltIn.days[today] = { date: today, generated: true, quests: [] };
 const migrated = hydrate(migratedBuiltIn);
-assert.equal(migrated.routinePlan.builtInRevision, 2);
+assert.equal(migrated.routinePlan.builtInRevision, 3);
 assert.ok(migrated.routinePlan.tasks.some((task) => task.key === "plan_tomorrow"));
-assert.deepEqual(migrated.routinePlan.tasks.find((task) => task.key === "routine_vitamin_d").weekdays, [5]);
+assert.ok(!migrated.routinePlan.tasks.some((task) => task.key === "routine_vitamin_d"));
+
+const savedV2 = emptyState();
+savedV2.routinePlan = revisionTwo;
+savedV2.settings.reminders = [
+  { id: "routine_vitamin_d", time: "07:40", on: true, routine: true, weekdays: [5] },
+  { id: "routine_morning_prayer", time: "07:15", on: true, routine: true },
+];
+const oldKey = "2026-12-25";
+const retirement = "2027-01-01";
+const nextFriday = "2027-01-08";
+savedV2.days[oldKey] = { date: oldKey, generated: true, quests: routineQuests(oldKey, revisionTwo) };
+savedV2.days[oldKey].quests.find((q) => q.key === "routine_vitamin_d").done = true;
+const historical = JSON.parse(JSON.stringify(savedV2.days[oldKey].quests));
+const revised = hydrate(savedV2);
+assert.equal(revised.routinePlan.builtInRevision, 3);
+assert.deepEqual(revised.days[oldKey].quests, historical);
+assert.deepEqual(revised.settings.reminders, [savedV2.settings.reminders[1]]);
+assert.ok(routineQuests(oldKey, revised.routinePlan).some((q) => q.key === "routine_vitamin_d"));
+assert.ok(!routineQuests(retirement, revised.routinePlan).some((q) => q.key === "routine_vitamin_d"));
+assert.ok(!routineQuests(nextFriday, revised.routinePlan).some((q) => q.key === "routine_vitamin_d"));
+assert.ok(routineQuests(nextFriday, revised.routinePlan).some((q) => q.key === "plan_tomorrow"));
+const pending = { date: retirement, quests: routineQuests(retirement, revisionTwo) };
+const completed = JSON.parse(JSON.stringify(pending));
+completed.quests.find((q) => q.key === "routine_vitamin_d").done = true;
+ensureRoutines(pending, revised.routinePlan);
+ensureRoutines(completed, revised.routinePlan);
+assert.ok(!pending.quests.some((q) => q.key === "routine_vitamin_d"));
+assert.ok(completed.quests.some((q) => q.key === "routine_vitamin_d" && q.done));
+const future = { date: nextFriday, quests: routineQuests(nextFriday, revisionTwo) };
+ensureRoutines(future, revised.routinePlan);
+assert.ok(!future.quests.some((q) => q.key === "routine_vitamin_d"));
+assert.ok(!dailyRemindersIcs(retirement, revised.settings.reminders).includes("T074000"));
+assert.deepEqual(hydrate(revised).routinePlan, revised.routinePlan);
+const custom = emptyState();
+custom.routinePlan = { version: 1, start: "2026-10-21", tasks: [legacyVitamin] };
+custom.settings.reminders = [savedV2.settings.reminders[0]];
+const preserved = hydrate(custom);
+assert.deepEqual(preserved.routinePlan, custom.routinePlan);
+assert.deepEqual(preserved.settings.reminders, custom.settings.reminders);
+assert.ok(routineQuests(nextFriday, preserved.routinePlan).some((q) => q.key === "routine_vitamin_d"));
 
 const history = {};
 for (let i = 0; i < 30; i++) {
