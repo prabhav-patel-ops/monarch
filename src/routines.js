@@ -123,23 +123,43 @@ export function prepareDatedRoutine(plan, value, today) {
       (value.detail != null && (typeof value.detail !== "string" || value.detail.length > 500)) ||
       !validDateKey(value.start) || !validDateKey(value.end) || value.start > value.end ||
       !validDateKey(today)) throw new Error("Choose a valid dated routine.");
-  if (Object.keys(value).some((key) => !["version", "key", "title", "detail", "start", "end"].includes(key))) {
+  if (Object.keys(value).some((key) => !["version", "key", "title", "detail", "start", "end", "replaceDates"].includes(key))) {
     throw new Error("This dated routine contains unsupported settings.");
   }
+  if (value.replaceDates != null && value.replaceDates !== true) throw new Error("Invalid date-update instruction.");
   const task = {
     key: value.key, title: value.title.trim(), detail: value.detail || "",
     start: value.start, end: value.end, addedFrom: today > value.start ? today : value.start,
     weekdays: EVERY_DAY.slice(), xp: 0, stat: "VIT", localDated: true,
   };
   const current = validateRoutinePlan(plan);
-  const existing = current.tasks.find((item) => item.key === task.key);
+  const direct = current.tasks.find((item) => item.key === task.key);
+  const sameTitle = value.replaceDates && !direct ? current.tasks.filter((item) => item.localDated &&
+    item.title === task.title && item.detail === task.detail && item.start <= task.end && item.end >= task.start) : [];
+  if (sameTitle.length > 1) throw new Error("Multiple matching routines exist. Choose the intended one in the routine editor.");
+  const existing = direct || sameTitle[0];
+  if (existing && !direct) task.key = existing.key;
   if (existing) {
     const matches = existing.localDated === true &&
       ["key", "title", "detail", "start", "end", "xp", "stat"].every((key) => existing[key] === task[key]) &&
       !existing.time && !existing.priorSchedule && !existing.variants &&
       JSON.stringify(existing.weekdays) === JSON.stringify(task.weekdays);
-    if (!matches) throw new Error("A different routine already uses this identifier. Nothing was changed.");
-    return { plan: current, task: existing, changed: false };
+    if (matches) return { plan: current, task: existing, changed: false };
+    const sameTask = existing.localDated === true &&
+      ["key", "title", "detail", "xp", "stat"].every((key) => existing[key] === task[key]) &&
+      !existing.time && !existing.priorSchedule && !existing.variants &&
+      JSON.stringify(existing.weekdays) === JSON.stringify(task.weekdays);
+    if (!value.replaceDates || !sameTask || task.start < today || task.addedFrom > task.end) {
+      throw new Error("A different routine already uses this identifier. Nothing was changed.");
+    }
+    // Keep elapsed scheduled dates as history. Today's recorded completion
+    // can be retained separately without requiring today's task.
+    const priorRanges = [...(existing.priorRanges || [])];
+    const until = previousKey(today) < existing.end ? previousKey(today) : existing.end;
+    if (existing.addedFrom <= until) priorRanges.push({ start: existing.addedFrom, end: until });
+    const replacement = { ...task, priorRanges, preservedCompletions: existing.preservedCompletions || [] };
+    return { plan: validateRoutinePlan({ ...current, tasks: current.tasks.map((item) =>
+      item.key === task.key ? replacement : item) }), task: replacement, changed: true, revised: true };
   }
   const sameRoutine = current.tasks.find((item) => item.localDated === true &&
     ["title", "detail", "start", "end", "xp", "stat"].every((key) => item[key] === task[key]));
@@ -154,14 +174,21 @@ export function addDatedRoutineToState(state, value, today) {
   const result = prepareDatedRoutine(state.routinePlan, value, today);
   if (!result.changed) return false;
   if ((state.settings?.reminders || []).some((r) => r.id === result.task.key) ||
-      Object.values(state.days || {}).some((day) => day.quests?.some((q) => q.key === result.task.key))) {
+      (!result.revised && Object.values(state.days || {}).some((day) => day.quests?.some((q) => q.key === result.task.key)))) {
     throw new Error("A different saved item already uses this identifier. Nothing was changed.");
   }
   state.routinePlan = result.plan;
   Object.entries(state.days || {}).forEach(([key, day]) => {
     if (key < today || !Array.isArray(day.quests)) return;
     const quest = routineQuests(key, result.plan).find((q) => q.key === result.task.key);
-    if (quest) day.quests.push(quest);
+    const existing = day.quests.find((q) => q.key === result.task.key && q.routine && !q.penalty);
+    if (quest && !existing) day.quests.push(quest);
+    if (result.revised && !quest && existing) {
+      if (existing.done && !existing.excused) {
+        const task = state.routinePlan.tasks.find((item) => item.key === result.task.key);
+        task.preservedCompletions = [...new Set([...(task.preservedCompletions || []), key])];
+      } else day.quests = day.quests.filter((q) => q !== existing);
+    }
   });
   return true;
 }
@@ -195,6 +222,14 @@ export function validateRoutinePlan(value) {
         JSON.stringify(task.weekdays) !== JSON.stringify(EVERY_DAY))) {
       throw new Error("The routine plan contains an invalid dated addition.");
     }
+    if (task.priorRanges != null && (!task.localDated || !Array.isArray(task.priorRanges) || task.priorRanges.length > 30 ||
+        task.priorRanges.some((r) => !validDateKey(r.start) || !validDateKey(r.end) || r.start > r.end || r.end >= task.addedFrom))) {
+      throw new Error("Invalid historical routine dates.");
+    }
+    if (task.preservedCompletions != null && (!task.localDated || !Array.isArray(task.preservedCompletions) ||
+        task.preservedCompletions.length > 366 || task.preservedCompletions.some((key) => !validDateKey(key)))) {
+      throw new Error("Invalid preserved routine dates.");
+    }
     keys.add(task.key);
     if (task.priorSchedule != null && (
       !/^\d{4}-\d{2}-\d{2}$/.test(task.priorSchedule.until || "") ||
@@ -218,7 +253,8 @@ export function routineQuests(key, plan) {
   if (retiredBuiltIn(plan) && key >= plan.start && key < ROUTINE_RETIREMENT_DATE) tasks.splice(1, 0, RETIRED_ROUTINE);
   return tasks.filter((task) => {
     const start = task.start || plan.start;
-    if (key < start || (task.addedFrom && key < task.addedFrom) || (task.end && key > task.end)) return false;
+    const historical = task.priorRanges?.some((range) => key >= range.start && key <= range.end);
+    if (!historical && (key < start || (task.addedFrom && key < task.addedFrom) || (task.end && key > task.end))) return false;
     const weekdays = task.priorSchedule && key <= task.priorSchedule.until
       ? task.priorSchedule.weekdays
       : task.weekdays;
@@ -242,7 +278,8 @@ export function ensureRoutines(day, plan) {
   const expected = new Set(tasks.map((q) => q.key));
   day.quests = day.quests.filter((q) => !q.routine || (!q.penalty && (
     expected.has(q.key) || (retiredBuiltIn(plan) && day.date === ROUTINE_RETIREMENT_DATE &&
-      q.key === RETIRED_ROUTINE.key && q.done && !q.excused)
+      q.key === RETIRED_ROUTINE.key && q.done && !q.excused) ||
+    (q.done && !q.excused && plan?.tasks?.some((task) => task.key === q.key && task.preservedCompletions?.includes(day.date)))
   )));
   for (const task of tasks) {
     const existing = day.quests.find((q) => q.key === task.key && !q.penalty);
@@ -267,7 +304,7 @@ export function routineStreak(days, today, plan) {
   };
   let key = complete(today) ? today : previousKey(today);
   let count = 0;
-  const earliest = [plan.start, ...plan.tasks.map((task) => task.addedFrom || task.start || plan.start)].sort()[0];
+  const earliest = [plan.start, ...plan.tasks.flatMap((task) => [task.addedFrom || task.start || plan.start, ...(task.priorRanges || []).map((range) => range.start)])].sort()[0];
   while (key >= earliest && complete(key)) {
     count += 1;
     key = previousKey(key);
