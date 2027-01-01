@@ -27,6 +27,7 @@ import {
 import { quoteFor } from "./data.js";
 import { routineQuests, ensureRoutines, validateRoutinePlan, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "./routines.js";
 import { scheduleWhileOpen } from "./platform.js";
+import { useBackgroundPush } from "./pushClient.js";
 import { isTrackedQuest, recordQuestPlan, recordQuestActual, recordBinaryRoutine, localQuestStamp } from "./questTracking.js";
 import { checkPwaVersion } from "./pwaUpdate.js";
 import Status from "./screens/Status.jsx";
@@ -98,6 +99,7 @@ export default function App() {
   const [localSavePresent, setLocalSavePresent] = useState(() => hasLocalSave());
   const [storageStatus, setStorageStatus] = useState(() => initialLoad.current.status);
   const [writeBlocked, setWriteBlocked] = useState(() => initialLoad.current.blocked);
+  const backgroundPush = useBackgroundPush(state.settings.reminders, !writeBlocked);
   const [persistenceStatus, setPersistenceStatus] = useState("checking");
   const writeHash = useRef(initialLoad.current.hash || null);
   const [tab, setTab] = useState("quests");
@@ -243,14 +245,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayKey]);
 
-  // The calendar export owns alarms while closed; these are a bonus while open.
+  // Calendar or verified Web Push owns background alarms. Keep local timers as a fallback while open.
   useEffect(() => {
     const cancel = routineQuests(todayKey, state.routinePlan).filter((q) => q.time).map((q) => {
       const reminder = state.settings.reminders?.find((r) => r.id === q.key);
-      return reminder?.on ? scheduleWhileOpen(reminder.time, q.title, q.detail, q.key) : () => {};
+      const covered = backgroundPush.ready && (!reminder?.rrule || reminder.rrule === "FREQ=DAILY");
+      return reminder?.on && !covered ? scheduleWhileOpen(reminder.time, q.title, q.detail, q.key) : () => {};
     });
     return () => cancel.forEach((stop) => stop());
-  }, [todayKey, state.settings.reminders, state.routinePlan]);
+  }, [todayKey, state.settings.reminders, state.routinePlan, backgroundPush.ready]);
 
   /* ---- effects ---- */
 
@@ -794,7 +797,7 @@ export default function App() {
   const rank = rankFromLevel(level);
 
   const shared = {
-    state, todayKey, onToggle, onExcuse, onQuestPlan, onQuestActual, onBinaryActual, onRefreshApp, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
+    state, todayKey, backgroundPush, onToggle, onExcuse, onQuestPlan, onQuestActual, onBinaryActual, onRefreshApp, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
     onToggleExercise, onLogSets, onLogCardio, onRenameExercise,
     onAddMeal, onRemoveMeal, onSetWater, onLogWeight, onLogWaist, onLogSleep,
     onExtract, onDismiss, onSettings, onImport, onReset, onRestoreRecovery,

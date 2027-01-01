@@ -129,3 +129,7 @@ installation starts with generic templates and empty history. An existing
 `monarch.v1` save remains the source of truth when the app updates; migrations
 add required app features without replacing the user's private routine or logs.
 
+
+### Background alerts (optional)
+
+The private Web Push relay is deliberately unconfigured until its dedicated server is deployed and verified. Focus → Reminders shows the real status, supports locally authorized enrollment and test, and includes the Calendar fallback. See [relay setup and privacy](push-worker/README.md). No saved quest or health data is sent.
