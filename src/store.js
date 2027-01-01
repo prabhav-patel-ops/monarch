@@ -4,7 +4,7 @@ import {
   DEFAULT_REMINDERS, FOCUS_TARGETS, JOB_QUESTS, WEEKLY_QUESTS,
 } from "./data.js";
 import { STATS, DEFAULT_SCHEDULE, dateKey, CLEAR_THRESHOLD, FIXED_CLEAR_BAR_FROM } from "./engine.js";
-import { DEFAULT_ROUTINE_PLAN, ensureRoutines, upgradeBuiltInRoutinePlan, validateRoutinePlan } from "./routines.js";
+import { DEFAULT_ROUTINE_PLAN, ensureRoutines, upgradeBuiltInRoutinePlan, validateRoutinePlan, removeRetiredRoutineReminder } from "./routines.js";
 
 export const KEY = "monarch.v1";
 export const META_KEY = "monarch.v1.meta";
@@ -272,6 +272,7 @@ export function hydrate(parsed) {
 
   const routineToday = dateKey(new Date());
   merged.routinePlan = validateRoutinePlan(upgradeBuiltInRoutinePlan(parsed.routinePlan));
+  merged.settings.reminders = removeRetiredRoutineReminder(merged.settings.reminders, merged.routinePlan);
   Object.entries(merged.days).forEach(([key, day]) => {
     if (key >= routineToday) {
       ensureRoutines(day, merged.routinePlan);
