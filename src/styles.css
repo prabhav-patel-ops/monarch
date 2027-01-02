@@ -1076,3 +1076,13 @@ to{
 .quest-plan-fields form{border-top:1px solid var(--line-soft);padding-top:12px}
 .quest-plan-fields textarea{resize:vertical;min-height:64px}
 .quest-plan-heading{font-size:12px;letter-spacing:.8px;color:var(--text);text-transform:uppercase;margin-bottom:8px}
+
+/* Planned tasks are touch-friendly and visible without reopening the editor. */
+.quest-checklist{display:grid;gap:6px;margin:8px 0 10px}
+.quest-checklist .quest-plan-heading{margin:0 0 2px}
+.quest-subtask{display:flex;align-items:center;gap:10px;min-height:44px;padding:7px 9px;border:1px solid var(--line-soft);border-radius:6px;color:var(--text);cursor:pointer;overflow-wrap:anywhere}
+.quest-subtask input[type="checkbox"]{appearance:auto;flex:0 0 21px;width:21px;height:21px;margin:0;accent-color:var(--rune);padding:0}
+.quest-subtask[data-done="true"]{border-color:var(--rune)}
+.quest-subtask[data-done="true"] span{color:var(--rune)}
+.quest-checklist-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px}
+.quest-quantity-option summary{color:var(--text-faint);cursor:pointer;padding:8px 0;font-size:11px}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { recordQuestPlan, recordQuestActual, questFraction, questEarnedXp, questRemainingXp, questTrackingStatus, recordBinaryRoutine, isTrackedQuest } from "../src/questTracking.js";
+import { recordQuestPlan, recordQuestActual, recordQuestChecklist, planTaskItems, questChecklistItems, checkedQuestItems, questFraction, questEarnedXp, questRemainingXp, questTrackingStatus, recordBinaryRoutine, isTrackedQuest } from "../src/questTracking.js";
 import { dayEarnedXp, gradeDay, dayPenalty, recomputeTotals, generateDay, pruneResolvedCarryovers } from "../src/engine.js";
 import { emptyState, validateState } from "../src/store.js";
 import { routineQuests, addDatedRoutineToState, ensureRoutines, DEFAULT_ROUTINE_PLAN } from "../src/routines.js";
@@ -57,6 +57,47 @@ assert.throws(()=>recordQuestActual(late,key,{value:50,text:""},key+"T22:00:00")
 recordQuestActual(late,key,{value:100,text:"Finished"}, "2027-01-03T08:01:00");
 assert.equal(late.done,true);
 assert.equal(questTrackingStatus(late,key,"2027-01-03T08:02:00").actual,"late");
+
+// Checklist progress is generated from saved tasks and persisted by individual
+// taps, not manually typed percentages. Existing manual records retain mode.
+assert.deepEqual(planTaskItems("1. Read chapter, take notes 2. Solve questions\n- Review answers; Revise formulae"),["Read chapter, take notes","Solve questions","Review answers","Revise formulae"]);
+const checklist = task();
+recordQuestPlan(checklist,key,{text:"Read chapter\nSolve questions\nReview answers"},key+"T08:00:00");
+assert.deepEqual(questChecklistItems(checklist),["Read chapter","Solve questions","Review answers"]);
+assert.equal(questTrackingStatus(checklist,key,key+"T22:00:00").actual,"absent");
+assert.throws(()=>recordQuestChecklist(checklist,key,{item:"Not in plan",done:true},key+"T21:00:00"));
+recordQuestChecklist(checklist,key,{item:"Read chapter",done:true},key+"T12:00:00");
+assert.equal(questFraction(checklist),1/3);
+assert.equal(questEarnedXp(checklist),26);
+assert.equal(checklist.done,false);
+recordQuestChecklist(checklist,key,{item:"Solve questions",done:true},key+"T18:00:00");
+assert.equal(questFraction(checklist),2/3);
+assert.equal(questEarnedXp(checklist),53);
+recordQuestChecklist(checklist,key,{item:"Review answers",done:true},key+"T21:00:00");
+assert.equal(questFraction(checklist),1); assert.equal(checklist.done,true);
+assert.equal(questEarnedXp(checklist),80);
+recordQuestChecklist(checklist,key,{item:"Solve questions",done:false},key+"T21:01:00");
+assert.equal(checklist.done,false);
+assert.equal(questFraction(checklist),2/3);
+assert.throws(()=>recordQuestPlan(checklist,key,{text:"Changed mode",target:5,unit:"items"},key+"T21:02:00"));
+recordQuestPlan(checklist,key,{text:"Review answers\nRead chapter\nNew task"},key+"T21:03:00");
+assert.deepEqual(checkedQuestItems(checklist),["Review answers","Read chapter"]);
+assert.equal(checklist.done,false);
+recordQuestChecklist(checklist,key,{item:"New task",done:true},key+"T22:10:00");
+assert.equal(checklist.done,true);
+assert.equal(questTrackingStatus(checklist,key,key+"T22:11:00").actualEditedLate,true);
+assert.equal(checklist.tracking.actual.firstAt,key+"T12:00:00");
+assert.throws(()=>recordQuestActual(checklist,key,{value:100,text:"manual"},key+"T23:00:00"));
+const checklistSave=emptyState();
+checklistSave.days[key]={date:key,quests:[checklist],generated:true};
+const restoredChecklist=validateState(JSON.parse(JSON.stringify(checklistSave))).state.days[key].quests.find(x=>x.key==="test_task");
+assert.equal(questFraction(restoredChecklist),1); assert.equal(restoredChecklist.done,true);
+assert.deepEqual(checkedQuestItems(restoredChecklist),["Review answers","Read chapter","New task"]);
+const none = task(); recordQuestPlan(none,key,{text:"Read"},key+"T08:00:00");
+recordQuestChecklist(none,key,{none:true},key+"T21:00:00");
+assert.equal(questFraction(none),0); assert.equal(questTrackingStatus(none,key,key+"T22:00:00").actual,"logged");
+assert.equal(questChecklistItems(late).length,0,"older manual progress is preserved");
+assert.equal(questChecklistItems(q).length,0,"explicit numeric target stays numeric");
 
 const binary = { ...task(), routine:true, xp:0, required:true };
 assert.equal(questTrackingStatus(binary,key,key+"T06:00:00").plan,"fixed");

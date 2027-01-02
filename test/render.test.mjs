@@ -13,7 +13,7 @@ import Focus, { Routines } from "../src/screens/Focus.jsx";
 import Shadows from "../src/screens/Shadows.jsx";
 import SystemChat from "../src/screens/System.jsx";
 import { plan } from "./routine-fixture.mjs";
-import { recordQuestPlan, recordQuestActual } from "../src/questTracking.js";
+import { recordQuestPlan, recordQuestActual, recordQuestChecklist } from "../src/questTracking.js";
 
 const todayKey = "2026-08-31";
 let pass = 0;
@@ -323,6 +323,22 @@ t("new daily board renders per-quest tracking and truthful partial XP", () => {
   assert.match(html,/Plan: Not required/);
   assert.doesNotMatch(html,/Add dated routine|Review pasted routine|Refresh app version/);
   assert.equal(q.done,false);
+});
+
+t("saved checklist appears even when plan editor is collapsed, with automatic progress", () => {
+  const state = emptyState();
+  const key = "2027-01-02";
+  state.days[key] = generateDay(key,state.templates,state.progression,null,.8,state.routinePlan);
+  const q = state.days[key].quests.find(item=>!item.routine && !item.penalty && item.key!=="wake");
+  recordQuestPlan(q,key,{text:"Read chapter\nSolve questions\nReview answers"},key+"T08:00:00");
+  recordQuestChecklist(q,key,{item:"Read chapter",done:true},key+"T12:00:00");
+  const html = renderToStaticMarkup(React.createElement(Quests,{...props(state),todayKey:key}));
+  assert.match(html,/1\/3 complete/);
+  assert.match(html,/33% complete/);
+  assert.match(html,/type="checkbox" checked=""\/><span>Read chapter/);
+  assert.match(html,/type="checkbox"\/><span>Solve questions/);
+  assert.match(html,/Edit plan/);
+  assert.doesNotMatch(html,/Actual completion \(%\)/);
 });
 
 t("routine setup and safe refresh stay in Focus, not the daily quest board", () => {

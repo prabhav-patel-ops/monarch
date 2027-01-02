@@ -326,7 +326,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </p>
       </Win>
       <Win tone={cleared ? "accent" : undefined} title="Daily quest" right={pretty(viewKey)}>
-        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan work-based quests before {QUEST_PLAN_DEADLINE}; log actual work before {QUEST_ACTUAL_DEADLINE}. Wake-up and compulsory routines only need a check. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
+        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan work-based quests before {QUEST_PLAN_DEADLINE}; tick the planned tasks before {QUEST_ACTUAL_DEADLINE}. Wake-up and compulsory routines only need a check. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
         <div className="xp-row">
           <div className="xp-level stat-num" style={{ fontSize: 26, color: cleared ? "var(--rune)" : "var(--text)" }}>
             {earned}
