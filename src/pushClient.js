@@ -5,7 +5,6 @@ import { PUSH_SERVICE_URL } from "./pushConfig.js";
 // The only credential on the device is its own random bearer token, intentionally
 // outside Monarch's backup/export. The reusable enrollment code is never stored.
 const TOKEN_KEY = "monarch.push.device.v1";
-const DEADLINES_KEY = "monarch.push.deadlines.v1";
 const configured = String(import.meta.env?.VITE_MONARCH_PUSH_URL || PUSH_SERVICE_URL || "").replace(/\/+$/, "");
 let apiOrigin = "";
 try {
@@ -13,18 +12,14 @@ try {
   if (u.protocol === "https:" && !u.username && !u.password && !u.port && !u.search && !u.hash && u.pathname === "/") apiOrigin = u.origin;
 } catch {}
 const allDays = [0,1,2,3,4,5,6];
-export const deadlineReminders = [
-  {id:"daily_plan_prompt",title:"Plan today's quests",body:"Complete morning planning before the deadline.",time:"08:15",mins:5,on:true,weekdays:allDays},
-  {id:"daily_progress_prompt",title:"Record actual quest progress",body:"Record honest completion before the deadline.",time:"21:45",mins:5,on:true,weekdays:allDays},
-];
 const tokenRead = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
 const tokenWrite = value => { if (value) localStorage.setItem(TOKEN_KEY,value); else localStorage.removeItem(TOKEN_KEY); };
 const encode = a => btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0));
 const hash = async value => encode(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));
-export function pushSchedules(reminders, deadlines = false) {
+export function pushSchedules(reminders) {
   const merged = new Map();
-  for (const r of [...(reminders || []), ...(deadlines ? deadlineReminders : [])]) {
+  for (const r of (reminders || [])) {
     if (!r?.on || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time || "")) continue;
     // Unsupported custom recurrence stays calendar-only. The relay accepts only
     // generic weekly or daily clock slots, never title, description or routine ID.
@@ -67,22 +62,15 @@ function receipt() {
     };
   });
 }
-function readDeadlines() {
-  try { return localStorage.getItem(DEADLINES_KEY)!=="off"; } catch { return true; }
-}
 const initial={active:false,verified:false,available:false,status:"Checking"};
 export function useBackgroundPush(reminders, canSync = true) {
-  const [status,setStatus]=useState(initial),[deadlines,setDeadlinesState]=useState(readDeadlines);
+  const [status,setStatus]=useState(initial);
   const [busy,setBusy]=useState(false);
   const context=useRef(null),lastSync=useRef(""),generation=useRef(0), latest=useRef(""), pending=useRef(Promise.resolve());
   let scheduleJson="", scheduleError="";
-  try { if (canSync) scheduleJson=JSON.stringify({timezone:timezone(),schedules:pushSchedules(reminders,deadlines)}); }
+  try { if (canSync) scheduleJson=JSON.stringify({timezone:timezone(),schedules:pushSchedules(reminders)}); }
   catch(error){scheduleError=error.message;}
   latest.current=scheduleJson;
-  const setDeadlines=value=>{
-    try{localStorage.setItem(DEADLINES_KEY,value?"on":"off");}catch{}
-    setDeadlinesState(value);
-  };
   const runRefresh=useCallback(async ()=>{
     const run=++generation.current;
     const update=(value)=>{if(run===generation.current)setStatus(value);};
@@ -184,6 +172,6 @@ export function useBackgroundPush(reminders, canSync = true) {
     }catch(error){setStatus(s=>({...s,status:"Could not disable on server — "+error.message}));}
     finally{setBusy(false);}
   };
-  return {...status,deadlines,setDeadlines,busy,enroll,test,disable,refresh,scheduleError,
+  return {...status,busy,enroll,test,disable,refresh,scheduleError,
     configured:!!apiOrigin,hasToken:!!tokenRead(),ready:status.active&&status.verified&&!!scheduleJson&&scheduleJson===lastSync.current};
 }

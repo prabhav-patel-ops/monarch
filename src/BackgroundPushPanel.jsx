@@ -13,11 +13,6 @@ export default function BackgroundPushPanel({push}) {
       A device must be enrolled and a test must actually reach its service worker before this shows Yes.
       Alerts depend on internet access and iOS notification / Focus settings; timing is best-effort.
     </p>
-    <label className="field">
-      <span>Also remind before daily quest deadlines (08:15 and 21:45)</span>
-      <button type="button" className="pill" data-on={push.deadlines} aria-pressed={push.deadlines}
-        onClick={()=>push.setDeadlines(!push.deadlines)}>{push.deadlines?"On":"Off"}</button>
-    </label>
     <p className="faint">Opt-in sends only scheduled clock times, time zone and a device push subscription to the private relay. Your routine names, quest entries and health records never leave the device.</p>
     {push.scheduleError&&<p className="faint" role="alert">{push.scheduleError}</p>}
     {!push.active&&push.available&&<form onSubmit={e=>{e.preventDefault();void push.enroll(code);setCode("");}}>

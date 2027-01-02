@@ -6,7 +6,6 @@ import { quoteFor } from "../data.js";
 import { dailyRemindersIcs, downloadIcs } from "../calendar.js";
 import { capabilities, requestNotifications, notify, BLOCKING_REALITY } from "../platform.js";
 import BackgroundPushPanel from "../BackgroundPushPanel.jsx";
-import { deadlineReminders } from "../pushClient.js";
 
 /* ---------------- focus timer ---------------- */
 
@@ -205,7 +204,7 @@ function Reminders({ state, todayKey, onReminder, flash, backgroundPush }) {
   const caps = capabilities();
   const [perm, setPerm] = useState(caps.notificationState);
   const reminders = state.settings.reminders || [];
-  const calendarReminders = [...reminders, ...(backgroundPush?.deadlines ? deadlineReminders : [])];
+  const calendarReminders = reminders;
 
   return (
     <>
@@ -244,7 +243,7 @@ function Reminders({ state, todayKey, onReminder, flash, backgroundPush }) {
 
       <Win title="Daily reminders" right={`${reminders.filter((r) => r.on).length} on`}>
         <p className="faint" style={{ marginTop: 0 }}>
-          Set times here. Verified background push follows supported enabled times. Calendar export remains the reliable local fallback after import, and supports the two deadline prompts above. Confirm one imported event alarm first; avoid importing duplicate recurring events, and remove old recurring events before replacing them.
+          Set times here. Verified background push follows supported enabled times. Calendar export remains the reliable local fallback after import, for configured daily reminders. Confirm one imported event alarm first; avoid importing duplicate recurring events, and remove old recurring events before replacing them.
         </p>
         {reminders.map((r) => (
           <div className="row" key={r.id} style={{ marginBottom: 8, alignItems: "center", gap: 8 }}>
