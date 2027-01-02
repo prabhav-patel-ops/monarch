@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
-import QuestPlanPanel, { QuestTrackingSummary } from "./QuestPlanPanel.jsx";
-import { isTrackedQuest, isBinaryQuest, questFraction, questEarnedXp, localQuestStamp, QUEST_TRACKING_FROM, QUEST_PLAN_DEADLINE, QUEST_ACTUAL_DEADLINE } from "../questTracking.js";
+import { questEarnedXp, dailyTodoText, DAILY_TODO_LIMIT } from "../questTracking.js";
 import { Win, Ico } from "../ui.jsx";
 import { routineStreak } from "../routines.js";
 import {
@@ -149,11 +148,28 @@ function SideQuests({ day, viewKey, isToday, onAddExtra, onRemoveExtra }) {
   );
 }
 
-export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite, onQuestPlan, onQuestActual, onBinaryActual }) {
+function DailyTodo({ day, isToday, onSave }) {
+  const saved = dailyTodoText(day);
+  const [text, setText] = useState(saved);
+  const write = () => { if (isToday && text !== saved && onSave) onSave(day.date, text); };
+  if (!isToday && !saved) return null;
+  return <div style={{ marginTop: 12, marginBottom: 12 }}>
+    <label className="field" style={{ marginBottom: 6 }}>
+      <span>Tasks to be done today</span>
+      <textarea value={text} onChange={e => setText(e.target.value)} onBlur={write}
+        rows={3} maxLength={DAILY_TODO_LIMIT} readOnly={!isToday}
+        placeholder="Write today's tasks here…" style={{ resize: "vertical" }} />
+    </label>
+    {isToday && <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+      <small className="faint">Optional · no XP or deadline</small>
+      <button className="ghost" type="button" onClick={write} disabled={text === saved}>Save</button>
+    </div>}
+  </div>;
+}
+
+export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra, onRemoveExtra, onNailBite, onDailyTodo }) {
   const [viewKey, setViewKey] = useState(todayKey);
   const prevToday = useRef(todayKey);
-  const [now, setNow] = useState(() => localQuestStamp());
-  const [expanded, setExpanded] = useState({});
   useEffect(() => {
     if (prevToday.current !== todayKey) {
       const previous = prevToday.current;
@@ -161,12 +177,6 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
       prevToday.current = todayKey;
     }
   }, [todayKey]);
-  useEffect(() => {
-    const refresh = () => setNow(localQuestStamp());
-    const timer = setInterval(refresh, 15000);
-    window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, []);
   const day = state.days[viewKey];
   const isToday = viewKey === todayKey;
   const isFuture = viewKey > todayKey;
@@ -226,17 +236,13 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
   });
 
   const renderQuestRow = (q) => {
-    const tracked = isTrackedQuest(viewKey, q);
-    const open = !!expanded[q.id];
-    const togglePanel = () => setExpanded((old) => ({ ...old, [q.id]: !old[q.id] }));
-    const activate = () => tracked ? togglePanel() : !isFuture && onToggle(viewKey, q.id);
+    const activate = () => !isFuture && onToggle(viewKey, q.id);
     return <React.Fragment key={q.id}>
     <div
       className="quest"
       data-done={q.done}
-      role={tracked ? "button" : "checkbox"}
-      aria-expanded={tracked ? open : undefined}
-      aria-checked={tracked ? undefined : q.done}
+      role="checkbox"
+      aria-checked={q.done}
       tabIndex={0}
       onClick={() => !isFuture && activate()}
       onKeyDown={(e) => {
@@ -256,7 +262,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
           {q.penalty && <span className="chip chip--pen">Penalty</span>}
           {recoveryKeys.has(q.key) && (!q.recoveryFor || q.recoveryFor === previousKey) &&
             <span className="chip chip--pen">Streak catch-up</span>}
-          <span className="qxp">{tracked ? `${questEarnedXp(q)}/${q.xp} xp · ${Math.floor(questFraction(q)*100)}%` : `${q.xp} xp`}</span>
+          <span className="qxp">{`${q.xp} xp`}</span>
           {!q.done && !isFuture && !q.required && (
             <button
               className="ghost"
@@ -270,8 +276,6 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </div>
       </div>
     </div>
-    {tracked && !isFuture && <QuestPlanPanel {...{ q, date: viewKey, now, expanded: open, toggle: togglePanel, onQuestPlan, onQuestActual }} />}
-    {isBinaryQuest(q) && viewKey >= QUEST_TRACKING_FROM && <div className="quest-plan-panel"><QuestTrackingSummary q={q} date={viewKey} now={now} />{!q.done && !isFuture && <button type="button" className="ghost quest-plan-button" onClick={() => onBinaryActual(viewKey, q.id)}>Record not done</button>}</div>}
     </React.Fragment>;
   };
 
@@ -326,7 +330,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </p>
       </Win>
       <Win tone={cleared ? "accent" : undefined} title="Daily quest" right={pretty(viewKey)}>
-        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan work-based quests before {QUEST_PLAN_DEADLINE}; tick the planned tasks before {QUEST_ACTUAL_DEADLINE}. Wake-up and compulsory routines only need a check. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
+        <DailyTodo key={viewKey} day={day} isToday={isToday} onSave={onDailyTodo} />
         <div className="xp-row">
           <div className="xp-level stat-num" style={{ fontSize: 26, color: cleared ? "var(--rune)" : "var(--text)" }}>
             {earned}

@@ -28,7 +28,7 @@ import { quoteFor } from "./data.js";
 import { routineQuests, ensureRoutines, validateRoutinePlan, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "./routines.js";
 import { scheduleWhileOpen } from "./platform.js";
 import { useBackgroundPush } from "./pushClient.js";
-import { isTrackedQuest, isBinaryQuest, recordQuestPlan, recordQuestActual, recordQuestChecklist, recordBinaryRoutine, localQuestStamp } from "./questTracking.js";
+import { toggleSimpleQuest, recordDailyTodo } from "./questTracking.js";
 import { checkPwaVersion } from "./pwaUpdate.js";
 import Status from "./screens/Status.jsx";
 import Quests from "./screens/Quests.jsx";
@@ -379,17 +379,13 @@ export default function App() {
   const onToggle = useCallback(
     (dk, qid) => {
       const before = stateRef.current?.days?.[dk]?.quests?.find((x) => x.id === qid);
-      if (before && isTrackedQuest(dk, before)) { flash("Open plan & progress and enter the actual result."); return; }
       const clearing = !!before && !before.done;
-      const stamp = localQuestStamp();
       commit((d) => {
         const day = d.days[dk];
         if (!day) return d;
         const q = day.quests.find((x) => x.id === qid);
         if (!q) return d;
-        q.done = !q.done;
-        if (q.done) q.excused = false;
-        if (isBinaryQuest(q)) recordBinaryRoutine(q, dk, q.done, stamp);
+        toggleSimpleQuest(q);
         return d;
       });
       if (clearing) {
@@ -402,37 +398,13 @@ export default function App() {
     [commit, flash, questFx, todayKey]
   );
 
-  const onBinaryActual = useCallback((dk, qid) => {
-    const stamp = localQuestStamp();
+  const onDailyTodo = useCallback((dk, text) => {
     commit((d) => {
-      const q = d.days[dk]?.quests.find((item) => item.id === qid);
-      if (!q || !isBinaryQuest(q)) throw new Error("Checklist quest not found.");
-      q.done = false;
-      recordBinaryRoutine(q, dk, false, stamp);
+      if (dk !== todayKey || !d.days[dk]) return d;
+      recordDailyTodo(d.days[dk], text);
       return d;
-    }, () => flash("Recorded as not done."));
-  }, [commit, flash]);
-
-  const onQuestPlan = useCallback((dk, qid, values) => {
-    const stamp = localQuestStamp();
-    commit((d) => {
-      const q = d.days[dk]?.quests.find((item) => item.id === qid);
-      if (!q) throw new Error("Quest not found.");
-      recordQuestPlan(q, dk, values, stamp);
-      return d;
-    }, () => flash("Plan saved."));
-  }, [commit, flash]);
-
-  const onQuestActual = useCallback((dk, qid, values) => {
-    const stamp = localQuestStamp();
-    commit((d) => {
-      const q = d.days[dk]?.quests.find((item) => item.id === qid);
-      if (!q) throw new Error("Quest not found.");
-      if (values.checklist === true) recordQuestChecklist(q, dk, values, stamp);
-      else recordQuestActual(q, dk, values, stamp);
-      return d;
-    }, () => flash("Actual progress saved."));
-  }, [commit, flash]);
+    });
+  }, [commit, todayKey]);
 
   const onExcuse = useCallback(
     (dk, qid) => {
@@ -798,7 +770,7 @@ export default function App() {
   const rank = rankFromLevel(level);
 
   const shared = {
-    state, todayKey, backgroundPush, onToggle, onExcuse, onQuestPlan, onQuestActual, onBinaryActual, onRefreshApp, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
+    state, todayKey, backgroundPush, onToggle, onExcuse, onDailyTodo, onRefreshApp, onAddGate, onClearGate, onDeleteGate, onLogRating, onRoutinePlan, onAddDatedRoutine,
     onToggleExercise, onLogSets, onLogCardio, onRenameExercise,
     onAddMeal, onRemoveMeal, onSetWater, onLogWeight, onLogWaist, onLogSleep,
     onExtract, onDismiss, onSettings, onImport, onReset, onRestoreRecovery,

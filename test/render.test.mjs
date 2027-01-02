@@ -77,7 +77,7 @@ const props = (state) => ({
   onLogWeight: noop, onLogWaist: noop, onLogSleep: noop, onExtract: noop, onDismiss: noop,
   onSettings: noop, onImport: noop, onReset: noop, onProgression: noop,
   onStartSeason: noop, onSchedule: noop, onReminder: noop, onLogFocus: noop,
-  onNailBite: noop, alerts: [], setTab: noop, onAddExtra: noop, onRemoveExtra: noop,
+  onDailyTodo: noop, onNailBite: noop, alerts: [], setTab: noop, onAddExtra: noop, onRemoveExtra: noop,
 });
 
 const screens = { Status, Quests, Gates, Dungeon, Calendar, Focus, Shadows, SystemChat };
@@ -307,38 +307,32 @@ t("the daily nail-biting counter renders its count, controls and seven-day histo
   assert.equal((html.match(/font-size:10px/g) || []).length >= 7, true);
 });
 
-t("new daily board renders per-quest tracking and truthful partial XP", () => {
+t("daily board restores simple checkboxes and one optional to-do list", () => {
   const state = emptyState();
   const key = "2027-01-02";
   state.days[key] = generateDay(key, state.templates, state.progression, null, .8, state.routinePlan);
-  const q = state.days[key].quests.find((item) => !item.routine && !item.penalty && item.key !== "wake");
+  const q = state.days[key].quests.find(item => !item.routine && !item.penalty && item.key !== "wake");
   recordQuestPlan(q,key,{text:"Practice five examples",target:5,unit:"examples"},key+"T04:30:00");
   recordQuestActual(q,key,{value:2,text:"Two solved"},key+"T21:00:00");
   const html = renderToStaticMarkup(React.createElement(Quests, { ...props(state), todayKey:key }));
-  assert.match(html,/Plan &amp; progress/);
-  assert.match(html,/Actual: Logged · 40%/);
-  assert.match(html,/08:30/); assert.match(html,/22:00/);
+  assert.equal((html.match(/Tasks to be done today/g)||[]).length,1);
+  assert.match(html,/Practice five examples/);
+  assert.match(html,/Optional · no XP or deadline/);
   assert.match(html,/role="checkbox"[^>]*>.*?Start the day/);
-  assert.doesNotMatch(html,/Open plan &amp; progress for Start the day/);
-  assert.match(html,/Plan: Not required/);
+  assert.doesNotMatch(html,/Plan &amp; progress|Record not done|Absent · deadline missed|Actual: Logged|08:30/);
   assert.doesNotMatch(html,/Add dated routine|Review pasted routine|Refresh app version/);
   assert.equal(q.done,false);
+  assert.equal(q.tracking.actual.value,2);
 });
 
-t("saved checklist appears even when plan editor is collapsed, with automatic progress", () => {
+t("saved daily to-do appears as editable plain text without subtask grading", () => {
   const state = emptyState();
   const key = "2027-01-02";
   state.days[key] = generateDay(key,state.templates,state.progression,null,.8,state.routinePlan);
-  const q = state.days[key].quests.find(item=>!item.routine && !item.penalty && item.key!=="wake");
-  recordQuestPlan(q,key,{text:"Read chapter\nSolve questions\nReview answers"},key+"T08:00:00");
-  recordQuestChecklist(q,key,{item:"Read chapter",done:true},key+"T12:00:00");
+  state.days[key].todoText = "Read chapter\nSolve questions";
   const html = renderToStaticMarkup(React.createElement(Quests,{...props(state),todayKey:key}));
-  assert.match(html,/1\/3 complete/);
-  assert.match(html,/33% complete/);
-  assert.match(html,/type="checkbox" checked=""\/><span>Read chapter/);
-  assert.match(html,/type="checkbox"\/><span>Solve questions/);
-  assert.match(html,/Edit plan/);
-  assert.doesNotMatch(html,/Actual completion \(%\)/);
+  assert.match(html,/<textarea[^>]*>[\s\S]*Read chapter[\s\S]*Solve questions<\/textarea>/);
+  assert.doesNotMatch(html,/Edit plan|Actual completion|33% complete/);
 });
 
 t("routine setup and safe refresh stay in Focus, not the daily quest board", () => {

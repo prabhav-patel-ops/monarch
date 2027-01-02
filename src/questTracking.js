@@ -32,7 +32,7 @@ export function checkedQuestItems(q) {
   return items.filter(item => checked.includes(item));
 }
 export function questFraction(q) {
-  if (q && isBinaryQuest(q)) return q.done ? 1 : 0;
+  if (q && (isBinaryQuest(q) || q.tracking?.simpleCompletion === true)) return q.done ? 1 : 0;
   if (q?.tracking?.actual?.mode === "checklist") {
     const items = questChecklistItems(q);
     return items.length ? checkedQuestItems(q).length / items.length : 0;
@@ -46,7 +46,7 @@ export function questFraction(q) {
   return q?.done ? 1 : 0;
 }
 export function questEarnedXp(q) {
-  if (isBinaryQuest(q) || !q.tracking?.actual) return q.done ? q.xp : 0;
+  if (isBinaryQuest(q) || q.tracking?.simpleCompletion === true || !q.tracking?.actual) return q.done ? q.xp : 0;
   if (q.excused) return 0;
   return Math.floor(q.xp * questFraction(q));
 }
@@ -140,4 +140,29 @@ export function questTrackingStatus(q, date, now = localQuestStamp()) {
     fraction: questFraction(q),
     legacyTick: !a && q.done === true,
   };
+}
+
+// The optional day-level notepad has no effect on XP, grading, or reminders.
+// Preserve all existing plans and actuals; show previously typed plan text
+// on that day until the user saves their own list (even an empty list).
+export const DAILY_TODO_LIMIT = 2000;
+export function dailyTodoText(day) {
+  if (typeof day?.todoText === "string") return day.todoText;
+  const legacy = (day?.quests || []).filter(q => !q.routine && !q.penalty)
+    .map(q => q.tracking?.plan?.text).filter(t => typeof t === "string" && t.trim());
+  return legacy.join("\n").slice(0, DAILY_TODO_LIMIT);
+}
+export function recordDailyTodo(day, text) {
+  if (!day || typeof text !== "string" || text.length > DAILY_TODO_LIMIT)
+    throw new Error("Enter up to 2,000 characters.");
+  day.todoText = text;
+  return day;
+}
+// A deliberate new checkbox edit supersedes the old fractional grading for
+// this quest only. The previous plan and actual are retained in saved history.
+export function toggleSimpleQuest(q) {
+  q.done = !q.done;
+  if (q.done) q.excused = false;
+  if (q.tracking?.actual) q.tracking = { ...q.tracking, simpleCompletion: true };
+  return q;
 }

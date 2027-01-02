@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { recordQuestPlan, recordQuestActual, recordQuestChecklist, planTaskItems, questChecklistItems, checkedQuestItems, questFraction, questEarnedXp, questRemainingXp, questTrackingStatus, recordBinaryRoutine, isTrackedQuest } from "../src/questTracking.js";
+import { recordQuestPlan, recordQuestActual, recordQuestChecklist, planTaskItems, questChecklistItems, checkedQuestItems, questFraction, questEarnedXp, questRemainingXp, questTrackingStatus, recordBinaryRoutine, isTrackedQuest, toggleSimpleQuest, dailyTodoText, recordDailyTodo } from "../src/questTracking.js";
 import { dayEarnedXp, gradeDay, dayPenalty, recomputeTotals, generateDay, pruneResolvedCarryovers } from "../src/engine.js";
 import { emptyState, validateState } from "../src/store.js";
 import { routineQuests, addDatedRoutineToState, ensureRoutines, DEFAULT_ROUTINE_PLAN } from "../src/routines.js";
@@ -172,3 +172,32 @@ const pending = emptyState(); pending.days["2028-06-01"]={date:"2028-06-01",ques
 addDatedRoutineToState(pending,first,"2028-06-01"); addDatedRoutineToState(pending,revised,"2028-06-01");
 assert.ok(!pending.days["2028-06-01"].quests.some(q=>q.key===first.key));
 console.log("Quest planning, deadline flags, partial XP, historical grades and dated revision checks passed.");
+
+// Previous partial completion survives the UI simplification until the owner
+// deliberately changes that quest with the normal checkbox.
+const legacy = task();
+recordQuestPlan(legacy,key,{text:"Finish exercises",target:5,unit:"items"},key+"T08:15:00");
+recordQuestActual(legacy,key,{value:2,text:"Two done"},key+"T12:00:00");
+const todoDay = {date:key,quests:[legacy],generated:true,bar:0.8};
+const original = JSON.stringify(legacy.tracking);
+assert.equal(questEarnedXp(legacy),32);
+assert.equal(dailyTodoText(todoDay),"Finish exercises");
+const beforeGrade = gradeDay(todoDay);
+recordDailyTodo(todoDay,"New task\nAnother task");
+assert.deepEqual(gradeDay(todoDay),beforeGrade);
+assert.equal(JSON.stringify(legacy.tracking),original);
+assert.equal(dailyTodoText(todoDay),"New task\nAnother task");
+const todoSave=emptyState();todoSave.days[key]=todoDay;
+assert.equal(validateState(JSON.parse(JSON.stringify(todoSave))).state.days[key].todoText,"New task\nAnother task");
+recordDailyTodo(todoDay,"");
+assert.equal(dailyTodoText(todoDay),"");
+assert.throws(()=>recordDailyTodo(todoDay,"a".repeat(2001)));
+toggleSimpleQuest(legacy);
+assert.equal(legacy.done,true);assert.equal(questEarnedXp(legacy),80);
+assert.equal(legacy.tracking.actual.value,2);
+toggleSimpleQuest(legacy);
+assert.equal(legacy.done,false);assert.equal(questEarnedXp(legacy),0);
+assert.equal(legacy.tracking.plan.text,"Finish exercises");
+const plain = task(); toggleSimpleQuest(plain);
+assert.equal(questEarnedXp(plain),80); assert.equal(plain.tracking,undefined);
+console.log("Optional daily to-do, unchanged grades and simple toggle migration passed.");
