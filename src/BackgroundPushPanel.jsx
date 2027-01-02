@@ -14,7 +14,7 @@ export default function BackgroundPushPanel({push}) {
       Alerts depend on internet access and iOS notification / Focus settings; timing is best-effort.
     </p>
     <label className="field">
-      <span>Also remind before daily quest deadlines (04:45 and 21:45)</span>
+      <span>Also remind before daily quest deadlines (08:15 and 21:45)</span>
       <button type="button" className="pill" data-on={push.deadlines} aria-pressed={push.deadlines}
         onClick={()=>push.setDeadlines(!push.deadlines)}>{push.deadlines?"On":"Off"}</button>
     </label>

@@ -311,13 +311,16 @@ t("new daily board renders per-quest tracking and truthful partial XP", () => {
   const state = emptyState();
   const key = "2027-01-02";
   state.days[key] = generateDay(key, state.templates, state.progression, null, .8, state.routinePlan);
-  const q = state.days[key].quests.find((item) => !item.routine && !item.penalty);
+  const q = state.days[key].quests.find((item) => !item.routine && !item.penalty && item.key !== "wake");
   recordQuestPlan(q,key,{text:"Practice five examples",target:5,unit:"examples"},key+"T04:30:00");
   recordQuestActual(q,key,{value:2,text:"Two solved"},key+"T21:00:00");
   const html = renderToStaticMarkup(React.createElement(Quests, { ...props(state), todayKey:key }));
   assert.match(html,/Plan &amp; progress/);
   assert.match(html,/Actual: Logged · 40%/);
-  assert.match(html,/05:00/); assert.match(html,/22:00/);
+  assert.match(html,/08:30/); assert.match(html,/22:00/);
+  assert.match(html,/role="checkbox"[^>]*>.*?Start the day/);
+  assert.doesNotMatch(html,/Open plan &amp; progress for Start the day/);
+  assert.match(html,/Plan: Not required/);
   assert.doesNotMatch(html,/Add dated routine|Review pasted routine|Refresh app version/);
   assert.equal(q.done,false);
 });

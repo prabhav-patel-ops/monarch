@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import QuestPlanPanel, { QuestTrackingSummary } from "./QuestPlanPanel.jsx";
-import { isTrackedQuest, questFraction, questEarnedXp, localQuestStamp, QUEST_TRACKING_FROM } from "../questTracking.js";
+import { isTrackedQuest, isBinaryQuest, questFraction, questEarnedXp, localQuestStamp, QUEST_TRACKING_FROM, QUEST_PLAN_DEADLINE, QUEST_ACTUAL_DEADLINE } from "../questTracking.js";
 import { Win, Ico } from "../ui.jsx";
 import { routineStreak } from "../routines.js";
 import {
@@ -271,7 +271,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
       </div>
     </div>
     {tracked && !isFuture && <QuestPlanPanel {...{ q, date: viewKey, now, expanded: open, toggle: togglePanel, onQuestPlan, onQuestActual }} />}
-    {q.routine && viewKey >= QUEST_TRACKING_FROM && <div className="quest-plan-panel"><QuestTrackingSummary q={q} date={viewKey} now={now} />{!q.done && !isFuture && <button type="button" className="ghost quest-plan-button" onClick={() => onBinaryActual(viewKey, q.id)}>Record not done</button>}</div>}
+    {isBinaryQuest(q) && viewKey >= QUEST_TRACKING_FROM && <div className="quest-plan-panel"><QuestTrackingSummary q={q} date={viewKey} now={now} />{!q.done && !isFuture && <button type="button" className="ghost quest-plan-button" onClick={() => onBinaryActual(viewKey, q.id)}>Record not done</button>}</div>}
     </React.Fragment>;
   };
 
@@ -326,7 +326,7 @@ export default function Quests({ state, todayKey, onToggle, onExcuse, onAddExtra
         </p>
       </Win>
       <Win tone={cleared ? "accent" : undefined} title="Daily quest" right={pretty(viewKey)}>
-        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan each quest before 05:00; log actual work before 22:00. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
+        {viewKey >= QUEST_TRACKING_FROM && <p className="faint" style={{ marginTop: 0 }}>Plan work-based quests before {QUEST_PLAN_DEADLINE}; log actual work before {QUEST_ACTUAL_DEADLINE}. Wake-up and compulsory routines only need a check. Missing entries are marked absent. Late entries remain possible and are labelled late.</p>}
         <div className="xp-row">
           <div className="xp-level stat-num" style={{ fontSize: 26, color: cleared ? "var(--rune)" : "var(--text)" }}>
             {earned}

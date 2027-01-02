@@ -1,7 +1,10 @@
 // Private daily quest plans and progress. Untouched older quest records retain
 // their original binary grading. New planning is introduced on this release date.
 export const QUEST_TRACKING_FROM = "2027-01-02";
-export const isTrackedQuest = (date, quest) => date >= QUEST_TRACKING_FROM && !quest.routine && !quest.penalty;
+export const QUEST_PLAN_DEADLINE = "08:30";
+export const QUEST_ACTUAL_DEADLINE = "22:00";
+export const isBinaryQuest = quest => !quest.penalty && (quest.routine || quest.key === "wake");
+export const isTrackedQuest = (date, quest) => date >= QUEST_TRACKING_FROM && !isBinaryQuest(quest) && !quest.penalty;
 const pad = n => String(n).padStart(2,"0");
 export function localQuestStamp(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
@@ -10,6 +13,7 @@ const safeText = (value, limit) => typeof value === "string" && value.trim().len
 const validStamp = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value);
 const number = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1e9;
 export function questFraction(q) {
+  if (q && isBinaryQuest(q)) return q.done ? 1 : 0;
   if (q?.tracking?.actual && number(q.tracking.actual.value)) {
     const { actual, plan } = q.tracking;
     if (actual.mode === "quantity" && number(plan?.target) && plan.target > 0) return Math.min(1, actual.value / plan.target);
@@ -19,7 +23,7 @@ export function questFraction(q) {
   return q?.done ? 1 : 0;
 }
 export function questEarnedXp(q) {
-  if (!q.tracking?.actual) return q.done ? q.xp : 0;
+  if (isBinaryQuest(q) || !q.tracking?.actual) return q.done ? q.xp : 0;
   if (q.excused) return 0;
   return Math.floor(q.xp * questFraction(q));
 }
@@ -59,7 +63,7 @@ export function recordQuestActual(q, date, values, stamp = localQuestStamp()) {
   return q;
 }
 export function recordBinaryRoutine(q, date, done, stamp = localQuestStamp()) {
-  if (!q.routine || date < QUEST_TRACKING_FROM) return q;
+  if (!isBinaryQuest(q) || date < QUEST_TRACKING_FROM) return q;
   const old = q.tracking?.binary;
   q.tracking = { ...q.tracking, binary: { done: !!done, firstAt: old?.firstAt || stamp, updatedAt: stamp }};
   return q;
@@ -70,14 +74,14 @@ export function recordBinaryRoutine(q, date, done, stamp = localQuestStamp()) {
 // First valid entry remains the audit anchor after edits.
 export function questTrackingStatus(q, date, now = localQuestStamp()) {
   if (date < QUEST_TRACKING_FROM) return null;
-  const binary = q.routine;
+  const binary = isBinaryQuest(q);
   const tracked = isTrackedQuest(date, q);
   if (!binary && !tracked) return null;
-  const p = q.tracking?.plan, a = binary ? q.tracking?.binary : q.tracking?.actual;
-  const pd = `${date}T05:00:00`, ad = `${date}T22:00:00`;
+  const p = binary ? null : q.tracking?.plan, a = binary ? q.tracking?.binary : q.tracking?.actual;
+  const pd = `${date}T${QUEST_PLAN_DEADLINE}:00`, ad = `${date}T${QUEST_ACTUAL_DEADLINE}:00`;
   const status = (entry, deadline) => entry?.firstAt ? (entry.firstAt >= deadline ? "late" : "logged") : now >= deadline ? "absent" : "pending";
   return {
-    plan: binary ? "fixed" : status(p, pd),
+    plan: binary ? (q.routine ? "fixed" : "not-required") : status(p, pd),
     actual: status(a, ad),
     planEditedLate: !!p && p.firstAt < pd && p.updatedAt >= pd,
     actualEditedLate: !!a && a.firstAt < ad && a.updatedAt >= ad,
