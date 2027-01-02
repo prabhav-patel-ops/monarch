@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { questTrackingStatus } from "../questTracking.js";
+import { questTrackingStatus, QUEST_PLAN_DEADLINE, QUEST_ACTUAL_DEADLINE } from "../questTracking.js";
 
-const label = (value) => ({ logged:"Logged", pending:"Pending", absent:"Absent · deadline missed", late:"Entered late · deadline missed", fixed:"Fixed routine" }[value] || value);
+const label = (value) => ({ logged:"Logged", pending:"Pending", absent:"Absent · deadline missed", late:"Entered late · deadline missed", fixed:"Fixed routine", "not-required":"Not required" }[value] || value);
 const percentText = value => `${Math.floor(value * 100)}%`;
 export function QuestTrackingSummary({ q, date, now }) {
   const status = questTrackingStatus(q, date, now);
@@ -33,7 +33,7 @@ export default function QuestPlanPanel({ q, date, now, expanded, toggle, onQuest
     </button>
     {expanded && <div className="quest-plan-fields">
       <form onSubmit={(e) => { e.preventDefault(); onQuestPlan(date, q.id, { text: planText, target, unit }); }}>
-        <div className="quest-plan-heading">Morning plan · due 05:00</div>
+        <div className="quest-plan-heading">Morning plan · due {QUEST_PLAN_DEADLINE}</div>
         <label className="field"><span>Specific target or work to do</span>
           <textarea rows={2} maxLength={1000} required value={planText} onChange={(e) => setPlanText(e.target.value)} placeholder="What exactly will you complete today?" />
         </label>
@@ -49,7 +49,7 @@ export default function QuestPlanPanel({ q, date, now, expanded, toggle, onQuest
         {savedPlan && <p className="faint" style={{ margin: "6px 0" }}>First logged {savedPlan.firstAt.replace("T", " ")}. {savedPlan.updatedAt !== savedPlan.firstAt ? `Last edited ${savedPlan.updatedAt.replace("T"," ")}. Original: ${savedPlan.original?.text || savedPlan.text}` : ""}</p>}
       </form>
       <form onSubmit={(e) => { e.preventDefault(); onQuestActual(date, q.id, { text: actualText, value }); }}>
-        <div className="quest-plan-heading">Actual work · due 22:00</div>
+        <div className="quest-plan-heading">Actual work · due {QUEST_ACTUAL_DEADLINE}</div>
         <label className="field"><span>{numeric ? `Actual quantity (${savedPlan.unit}) of ${savedPlan.target}` : "Actual completion (%)"}</span>
           <input type="number" required min="0" max={numeric ? "1000000000" : "100"} step="any" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0 means no work" />
         </label>

@@ -9,14 +9,14 @@ const task = () => ({ id: key+"#test", key:"test_task", title:"Practice", detail
 const q = task();
 const day = { date:key, quests:[q], generated:true, bar:0.8 };
 assert.ok(isTrackedQuest(key,q));
-assert.equal(questTrackingStatus(q,key,key+"T04:59:59").plan,"pending");
-assert.equal(questTrackingStatus(q,key,key+"T05:00:00").plan,"absent");
+assert.equal(questTrackingStatus(q,key,key+"T08:29:59").plan,"pending");
+assert.equal(questTrackingStatus(q,key,key+"T08:30:00").plan,"absent");
 assert.equal(questTrackingStatus(q,key,key+"T21:59:59").actual,"pending");
 assert.equal(questTrackingStatus(q,key,key+"T22:00:00").actual,"absent");
 assert.equal(dayEarnedXp(day),0);
 assert.throws(()=>recordQuestPlan(q,key,{text:"",target:5,unit:"items"},key+"T04:00:00"));
-recordQuestPlan(q,key,{text:"Finish five exercises",target:5,unit:"exercises"},key+"T04:45:00");
-assert.equal(questTrackingStatus(q,key,key+"T05:01:00").plan,"logged");
+recordQuestPlan(q,key,{text:"Finish five exercises",target:5,unit:"exercises"},key+"T08:15:00");
+assert.equal(questTrackingStatus(q,key,key+"T08:31:00").plan,"logged");
 recordQuestActual(q,key,{value:0,text:"Not started"},key+"T20:00:00");
 assert.equal(questFraction(q),0);
 assert.equal(q.done,false);
@@ -32,8 +32,8 @@ assert.equal(gradeDay(day).requiredMissed[0],"test_task");
 assert.ok(dayPenalty(day).total > 0);
 assert.equal(recomputeTotals({[key]:day},[],key).totalXp,32);
 assert.throws(()=>recordQuestPlan(q,key,{text:"Changed unit",target:5,unit:"hours"},key+"T23:00:00"));
-recordQuestPlan(q,key,{text:"Refine five exercises",target:5,unit:"exercises"},key+"T05:01:00");
-assert.equal(q.tracking.plan.firstAt,key+"T04:45:00");
+recordQuestPlan(q,key,{text:"Refine five exercises",target:5,unit:"exercises"},key+"T08:31:00");
+assert.equal(q.tracking.plan.firstAt,key+"T08:15:00");
 assert.equal(q.tracking.plan.original.text,"Finish five exercises");
 assert.equal(questTrackingStatus(q,key,key+"T23:00:00").planEditedLate,true);
 recordQuestActual(q,key,{value:5,text:"All completed"},key+"T22:01:00");
@@ -46,7 +46,7 @@ assert.equal(q.done,false);
 assert.equal(questEarnedXp(q),64);
 
 const late = task();
-recordQuestPlan(late,key,{text:"Work target"},key+"T05:00:00");
+recordQuestPlan(late,key,{text:"Work target"},key+"T08:30:00");
 recordQuestActual(late,key,{value:33,text:"One third done"},key+"T22:00:00");
 assert.equal(questTrackingStatus(late,key,"2027-01-03T08:00:00").plan,"late");
 assert.equal(questTrackingStatus(late,key,"2027-01-03T08:00:00").actual,"late");
@@ -65,6 +65,23 @@ assert.equal(questTrackingStatus(binary,key,key+"T23:00:00").actual,"logged");
 assert.equal(binary.done,false);
 binary.done = true; recordBinaryRoutine(binary,key,true,key+"T22:30:00");
 assert.equal(questTrackingStatus(binary,key,key+"T23:00:00").actualEditedLate,true);
+
+// A wake-up quest is a plain binary checkbox on any weekday, including saved
+// private templates, not a plan or percentage entry. Legacy plan/actual data
+// is retained but must not override the checkbox or its XP.
+const wake = {...task(), key:"wake", title:"Wake at 05:00", xp:10};
+assert.equal(isTrackedQuest(key,wake),false);
+assert.equal(questTrackingStatus(wake,key,key+"T08:31:00").plan,"not-required");
+assert.throws(()=>recordQuestPlan(wake,key,{text:"Wake up"},key+"T06:30:00"));
+assert.throws(()=>recordQuestActual(wake,key,{value:50,text:"Woke up"},key+"T06:30:00"));
+wake.tracking = { plan:{text:"Old plan"}, actual:{mode:"percent",value:50,text:"Old result"} };
+wake.done = true; recordBinaryRoutine(wake,key,true,key+"T06:30:00");
+assert.equal(questFraction(wake),1); assert.equal(questEarnedXp(wake),10);
+assert.equal(questTrackingStatus(wake,key,key+"T08:31:00").actual,"logged");
+wake.done = false; recordBinaryRoutine(wake,key,false,key+"T06:31:00");
+assert.equal(questFraction(wake),0); assert.equal(questEarnedXp(wake),0);
+assert.equal(wake.tracking.actual.value,50);
+assert.equal(questTrackingStatus({...task(),key:"wake"},key,key+"T22:00:00").actual,"absent");
 
 const old = { ...task(), done:true };
 const oldDay = {date:"2026-12-30",quests:[old],bar:.8,generated:true};

@@ -28,7 +28,7 @@ import { quoteFor } from "./data.js";
 import { routineQuests, ensureRoutines, validateRoutinePlan, prepareDatedRoutine, addDatedRoutineToState, decodeDatedRoutineFragment } from "./routines.js";
 import { scheduleWhileOpen } from "./platform.js";
 import { useBackgroundPush } from "./pushClient.js";
-import { isTrackedQuest, recordQuestPlan, recordQuestActual, recordBinaryRoutine, localQuestStamp } from "./questTracking.js";
+import { isTrackedQuest, isBinaryQuest, recordQuestPlan, recordQuestActual, recordBinaryRoutine, localQuestStamp } from "./questTracking.js";
 import { checkPwaVersion } from "./pwaUpdate.js";
 import Status from "./screens/Status.jsx";
 import Quests from "./screens/Quests.jsx";
@@ -389,7 +389,7 @@ export default function App() {
         if (!q) return d;
         q.done = !q.done;
         if (q.done) q.excused = false;
-        if (q.routine) recordBinaryRoutine(q, dk, q.done, stamp);
+        if (isBinaryQuest(q)) recordBinaryRoutine(q, dk, q.done, stamp);
         return d;
       });
       if (clearing) {
@@ -406,7 +406,7 @@ export default function App() {
     const stamp = localQuestStamp();
     commit((d) => {
       const q = d.days[dk]?.quests.find((item) => item.id === qid);
-      if (!q?.routine) throw new Error("Routine not found.");
+      if (!q || !isBinaryQuest(q)) throw new Error("Checklist quest not found.");
       q.done = false;
       recordBinaryRoutine(q, dk, false, stamp);
       return d;

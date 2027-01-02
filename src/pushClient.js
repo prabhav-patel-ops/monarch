@@ -14,7 +14,7 @@ try {
 } catch {}
 const allDays = [0,1,2,3,4,5,6];
 export const deadlineReminders = [
-  {id:"daily_plan_prompt",title:"Plan today's quests",body:"Complete morning planning before the deadline.",time:"04:45",mins:5,on:true,weekdays:allDays},
+  {id:"daily_plan_prompt",title:"Plan today's quests",body:"Complete morning planning before the deadline.",time:"08:15",mins:5,on:true,weekdays:allDays},
   {id:"daily_progress_prompt",title:"Record actual quest progress",body:"Record honest completion before the deadline.",time:"21:45",mins:5,on:true,weekdays:allDays},
 ];
 const tokenRead = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
