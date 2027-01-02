@@ -12,8 +12,31 @@ export function localQuestStamp(date = new Date()) {
 const safeText = (value, limit) => typeof value === "string" && value.trim().length <= limit ? value.trim() : null;
 const validStamp = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value);
 const number = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1e9;
+// Use explicit line breaks, bullets, semicolons, or numbered list markers.
+// Commas and ordinary sentences inside a task remain part of that task.
+export function planTaskItems(text) {
+  if (typeof text !== "string") return [];
+  const items = text.split(/\r?\n|[;•]|\s+(?=\d+[.)]\s)/)
+    .map(item => item.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim())
+    .filter(Boolean);
+  return [...new Set(items)];
+}
+export function questChecklistItems(q) {
+  const { plan, actual } = q?.tracking || {};
+  return plan && plan.target == null && (!actual || actual.mode === "checklist") ? planTaskItems(plan.text) : [];
+}
+export function checkedQuestItems(q) {
+  const items = questChecklistItems(q);
+  const actual = q?.tracking?.actual;
+  const checked = actual?.mode === "checklist" && Array.isArray(actual.checked) ? actual.checked : !actual && q?.done ? items : [];
+  return items.filter(item => checked.includes(item));
+}
 export function questFraction(q) {
   if (q && isBinaryQuest(q)) return q.done ? 1 : 0;
+  if (q?.tracking?.actual?.mode === "checklist") {
+    const items = questChecklistItems(q);
+    return items.length ? checkedQuestItems(q).length / items.length : 0;
+  }
   if (q?.tracking?.actual && number(q.tracking.actual.value)) {
     const { actual, plan } = q.tracking;
     if (actual.mode === "quantity" && number(plan?.target) && plan.target > 0) return Math.min(1, actual.value / plan.target);
@@ -34,22 +57,31 @@ export function recordQuestPlan(q, date, values, stamp = localQuestStamp()) {
   const text = safeText(values.text, 1000);
   const target = values.target == null || values.target === "" ? null : Number(values.target);
   const unit = target == null ? "" : safeText(values.unit, 60);
-  if (!text || (target != null && (!number(target) || target <= 0 || !unit))) throw new Error("Enter a specific plan, and a positive target with a unit if measuring quantity.");
+  if (!text || (target == null && !planTaskItems(text).length) || (target != null && (!number(target) || target <= 0 || !unit))) throw new Error("Enter a specific plan, and a positive target with a unit if measuring quantity.");
   const old = q.tracking?.plan;
   const actual = q.tracking?.actual;
-  if (actual && ((target == null ? "percent" : "quantity") !== actual.mode || (target != null && old?.unit !== unit))) {
+  if (actual && ((target == null ? (actual.mode === "checklist" ? "checklist" : "percent") : "quantity") !== actual.mode || (target != null && old?.unit !== unit))) {
     throw new Error("Keep the same measurement type and unit after logging actual work.");
   }
   q.tracking = { ...q.tracking, plan: {
     text, target, unit, firstAt: old?.firstAt || stamp, updatedAt: stamp,
     original: old?.original || { text, target, unit },
   }};
+  if (actual?.mode === "checklist") {
+    const items = questChecklistItems(q), checked = checkedQuestItems(q);
+    // Reordering does not reset checked items; removing or renaming a task
+    // cannot accidentally transfer completion to a different task.
+    if (JSON.stringify(planTaskItems(old?.text).sort()) !== JSON.stringify([...items].sort())) {
+      q.tracking.actual = { ...actual, checked, value: 100 * checked.length / items.length, updatedAt: stamp };
+    }
+  }
   if (actual) q.done = questFraction(q) === 1;
   return q;
 }
 export function recordQuestActual(q, date, values, stamp = localQuestStamp()) {
   if (!isTrackedQuest(date, q) || !validStamp(stamp) || stamp.slice(0,10) < date) throw new Error("This quest cannot be logged yet.");
   const mode = q.tracking?.plan?.target != null ? "quantity" : "percent";
+  if (q.tracking?.actual?.mode === "checklist") throw new Error("Use the planned task checkboxes.");
   const value = values.value === "" || values.value == null ? NaN : Number(values.value);
   const text = safeText(values.text, 1000);
   if (!number(value) || (mode === "percent" && value > 100) || text === null || (mode === "percent" && !text)) throw new Error("Enter valid actual progress and a brief outcome (required for percentage progress).");
@@ -62,6 +94,26 @@ export function recordQuestActual(q, date, values, stamp = localQuestStamp()) {
   q.excused = false;
   return q;
 }
+export function recordQuestChecklist(q, date, { item, done, none = false }, stamp = localQuestStamp()) {
+  if (!isTrackedQuest(date, q) || !validStamp(stamp) || stamp.slice(0,10) < date) throw new Error("This quest cannot be logged yet.");
+  const items = questChecklistItems(q);
+  if (!items.length || (!none && (!items.includes(item) || typeof done !== "boolean"))) throw new Error("Select a saved plan task.");
+  const checked = new Set(checkedQuestItems(q));
+  if (none) checked.clear();
+  else if (done) checked.add(item);
+  else checked.delete(item);
+  const selected = items.filter(task => checked.has(task));
+  const value = 100 * selected.length / items.length;
+  const old = q.tracking?.actual;
+  q.tracking = { ...q.tracking, actual: {
+    mode:"checklist", value, checked:selected, firstAt:old?.firstAt || stamp, updatedAt:stamp,
+    original:old?.original || { mode:"checklist",value,checked:selected },
+  }};
+  q.done = selected.length === items.length;
+  q.excused = false;
+  return q;
+}
+
 export function recordBinaryRoutine(q, date, done, stamp = localQuestStamp()) {
   if (!isBinaryQuest(q) || date < QUEST_TRACKING_FROM) return q;
   const old = q.tracking?.binary;
